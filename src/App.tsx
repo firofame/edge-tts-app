@@ -11,12 +11,6 @@ const DEFAULT_VOICES: Record<Lang, string> = {
 const VOICE_BY_LOCALE_KEY = "edge-tts:voice-by-locale";
 const CONCURRENCY = 3;
 
-const LANG_ML: Record<Lang, string> = {
-  "ar-SA": "അറബി",
-  "ml-IN": "മലയാളം",
-  "en-US": "ഇംഗ്ലീഷ്",
-};
-
 function loadVoiceByLocale(): Partial<Record<Lang, string>> {
   try {
     return JSON.parse(localStorage.getItem(VOICE_BY_LOCALE_KEY) || "{}");
@@ -65,7 +59,7 @@ export default function App() {
         setVoices(d.voices.filter((v) => v.Locale in LANGUAGES).sort((a, b) => a.ShortName.localeCompare(b.ShortName)))
       )
       .catch((e) =>
-        setError({ friendly: "ഇന്റർനെറ്റ് കണക്ഷൻ പരിശോധിക്കുക. (Check the internet connection.)", detail: String(e.message ?? e) })
+        setError({ friendly: "Couldn't connect. Please check the internet connection.", detail: String(e.message ?? e) })
       );
   }, []);
 
@@ -136,7 +130,7 @@ export default function App() {
     } catch (e) {
       setStatus("idle");
       setError({
-        friendly: "വായിക്കാൻ കഴിഞ്ഞില്ല. വീണ്ടും ശ്രമിക്കുക. (Couldn't read it. Please try again.)",
+        friendly: "Couldn't read it. Please try again.",
         detail: e instanceof Error ? e.message : String(e),
       });
       return null;
@@ -175,7 +169,7 @@ export default function App() {
       const clip = await navigator.clipboard.readText();
       if (clip.trim()) setText(clip);
     } catch {
-      setError({ friendly: "എഴുത്തിനുള്ള പെട്ടിയിൽ അമർത്തിപ്പിടിച്ച് ഒട്ടിക്കുക. (Long-press the text box and choose Paste.)" });
+      setError({ friendly: "Long-press the text box and choose Paste." });
     }
   }
 
@@ -211,18 +205,15 @@ export default function App() {
   return (
     <main>
       <header>
-        <h1>വായിച്ചു കേൾക്കാം</h1>
-        <p className="sub">Read Aloud</p>
+        <h1>Read Aloud</h1>
       </header>
 
       <div className="actions">
         <button className="secondary" onClick={paste}>
-          📋 ഒട്ടിക്കുക
-          <small>Paste</small>
+          📋 Paste
         </button>
         <button className="secondary" onClick={clear} disabled={!text}>
-          ✖ മായ്ക്കുക
-          <small>Clear</small>
+          ✖ Clear
         </button>
       </div>
 
@@ -231,22 +222,20 @@ export default function App() {
         rows={8}
         value={text}
         onChange={(e) => setText(e.target.value)}
-        placeholder="WhatsApp സന്ദേശം ഇവിടെ ഒട്ടിക്കുക…"
+        placeholder="Paste the WhatsApp message here…"
       />
 
       <button className="primary" onClick={listen} disabled={!hasText || loading || !voices.length}>
         {loading
-          ? `⏳ തയ്യാറാക്കുന്നു… ${progress.total > 1 ? `${progress.done}/${progress.total}` : ""}`
+          ? `⏳ Preparing… ${progress.total > 1 ? `${progress.done}/${progress.total}` : ""}`
           : status === "playing"
-            ? "⏹ നിർത്തുക"
-            : "▶ കേൾക്കുക"}
-        <small>{loading ? "Preparing…" : status === "playing" ? "Stop" : "Listen"}</small>
+            ? "⏹ Stop"
+            : "▶ Listen"}
       </button>
 
       {ready && !loading && (
         <button className="secondary wide" onClick={share}>
-          📤 ശബ്ദം അയക്കുക
-          <small>Send audio (WhatsApp…)</small>
+          📤 Send audio
         </button>
       )}
 
@@ -267,17 +256,16 @@ export default function App() {
       />
 
       <details>
-        <summary>⚙ ശബ്ദം മാറ്റുക (Change voice)</summary>
+        <summary>⚙ Change voice</summary>
         {langs.map((lang) => (
           <label key={lang}>
-            {LANG_ML[lang]} ({LANGUAGES[lang]})
+            {LANGUAGES[lang]}
             <select value={voiceFor(lang)} onChange={(e) => pickVoice(lang, e.target.value)}>
               {voices
                 .filter((v) => v.Locale === lang)
                 .map((v) => (
                   <option key={v.ShortName} value={v.ShortName}>
-                    {v.ShortName.replace(`${v.Locale}-`, "").replace(/Neural$/, "")} (
-                    {v.Gender === "Male" ? "പുരുഷൻ" : "സ്ത്രീ"})
+                    {v.ShortName.replace(`${v.Locale}-`, "").replace(/Neural$/, "")} ({v.Gender})
                   </option>
                 ))}
             </select>
