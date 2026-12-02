@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "edge-tts-app",
+  "name": "tts",
   "main": "worker/index.ts",
   "compatibility_date": "2026-04-10",
   "workers_dev": true,
