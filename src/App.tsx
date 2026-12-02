@@ -51,6 +51,7 @@ export default function App() {
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [error, setError] = useState<{ friendly: string; detail?: string } | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const textRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     fetch("/api/voices")
@@ -163,13 +164,43 @@ export default function App() {
     }
   }
 
+  // Put the cursor in the text box so a long-press there gives the phone's own Paste.
+  function focusBox() {
+    const box = textRef.current;
+    if (!box) return;
+    box.focus();
+    box.select();
+  }
+
   async function paste() {
     setError(null);
+    if (!navigator.clipboard?.readText) {
+      focusBox();
+      setError({ friendly: "Long-press inside the box and tap Paste." });
+      return;
+    }
     try {
       const clip = await navigator.clipboard.readText();
-      if (clip.trim()) setText(clip);
-    } catch {
-      setError({ friendly: "Long-press the text box and choose Paste." });
+      if (clip.trim()) {
+        setText(clip);
+      } else {
+        setError({ friendly: "Nothing has been copied yet. In WhatsApp, long-press the message and tap Copy." });
+      }
+    } catch (e) {
+      focusBox();
+      let state = "";
+      try {
+        state = (await navigator.permissions.query({ name: "clipboard-read" as PermissionName })).state;
+      } catch {
+        /* not supported */
+      }
+      setError({
+        friendly:
+          state === "denied"
+            ? "Paste is blocked for this app. Long-press inside the box and tap Paste instead. (To fix the button: in Chrome tap ⋮ → ⓘ → Permissions → Clipboard → Allow.)"
+            : "Long-press inside the box and tap Paste.",
+        detail: e instanceof Error ? `${e.name}: ${e.message}` : String(e),
+      });
     }
   }
 
@@ -218,6 +249,7 @@ export default function App() {
       </div>
 
       <textarea
+        ref={textRef}
         dir="auto"
         rows={8}
         value={text}
