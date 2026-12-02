@@ -9,6 +9,7 @@ const LOCALES: Record<string, string> = {
   "ml-IN": "Malayalam",
 };
 const VOICE_KEY = "edge-tts:voice";
+const VOICE_BY_LOCALE_KEY = "edge-tts:voice-by-locale";
 
 function loadVoicePref() {
   try {
@@ -18,10 +19,41 @@ function loadVoicePref() {
   }
 }
 
+function loadVoiceByLocale(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(VOICE_BY_LOCALE_KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+
+// Guess the language from the script most of the letters are written in.
+// Edge voices only read their own script, so this keeps text and voice matched.
+const SCRIPTS: [string, RegExp][] = [
+  ["ar-SA", /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/g],
+  ["ml-IN", /[\u0D00-\u0D7F]/g],
+  ["en-US", /[A-Za-z]/g],
+];
+
+function detectLocale(text: string): string | null {
+  let best: string | null = null;
+  let bestCount = 0;
+  for (const [locale, re] of SCRIPTS) {
+    const count = text.match(re)?.length ?? 0;
+    if (count > bestCount) {
+      best = locale;
+      bestCount = count;
+    }
+  }
+  return best;
+}
+
 export default function App() {
   const [voices, setVoices] = useState<Voice[]>([]);
   const [locale, setLocale] = useState("");
   const [voice, setVoice] = useState(loadVoicePref);
+  const [voiceByLocale, setVoiceByLocale] = useState(loadVoiceByLocale);
+  const [autoSwitched, setAutoSwitched] = useState(false);
   const [text, setText] = useState("بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ");
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -45,12 +77,29 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!locale || !voice.startsWith(`${locale}-`)) return;
+    const next = { ...voiceByLocale, [locale]: voice };
+    setVoiceByLocale(next);
     try {
       localStorage.setItem(VOICE_KEY, voice);
+      localStorage.setItem(VOICE_BY_LOCALE_KEY, JSON.stringify(next));
     } catch {
       /* ignore */
     }
-  }, [voice]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [voice, locale]);
+
+  // Follow the text: switch language when the script changes. Runs only when the
+  // text (or voice list) changes, so a manual language pick isn't overridden.
+  useEffect(() => {
+    if (!voices.length) return;
+    const detected = detectLocale(text);
+    if (detected && detected !== locale && voices.some((v) => v.Locale === detected)) {
+      pickLocale(detected);
+      setAutoSwitched(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text, voices]);
 
   useEffect(() => () => {
     if (audioUrl) URL.revokeObjectURL(audioUrl);
@@ -61,8 +110,12 @@ export default function App() {
 
   function pickLocale(l: string) {
     setLocale(l);
-    const first = voices.find((v) => v.Locale === l);
-    if (first) setVoice(first.ShortName);
+    const saved = voiceByLocale[l];
+    const pick =
+      voices.find((v) => v.ShortName === saved) ??
+      voices.find((v) => v.Locale === l && v.ShortName === DEFAULT_VOICE) ??
+      voices.find((v) => v.Locale === l);
+    if (pick) setVoice(pick.ShortName);
   }
 
   async function speak() {
@@ -95,8 +148,17 @@ export default function App() {
 
       <div className="row">
         <label>
-          Language
-          <select value={locale} onChange={(e) => pickLocale(e.target.value)} disabled={!voices.length}>
+          <span>
+            Language{autoSwitched && <em className="hint"> · detected from text</em>}
+          </span>
+          <select
+            value={locale}
+            onChange={(e) => {
+              pickLocale(e.target.value);
+              setAutoSwitched(false);
+            }}
+            disabled={!voices.length}
+          >
             {locales.map((l) => (
               <option key={l} value={l}>
                 {LOCALES[l]}

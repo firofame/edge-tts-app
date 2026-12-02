@@ -24,3 +24,4 @@ button:disabled { opacity: 0.5; cursor: default; }
 a { color: var(--accent); }
 audio { width: 100%; }
 .error { color: var(--error); margin: 0; }
+.hint { font-style: normal; color: var(--accent); }
