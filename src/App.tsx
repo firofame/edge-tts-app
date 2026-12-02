@@ -3,6 +3,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 type Voice = { ShortName: string; FriendlyName: string; Locale: string; Gender: string };
 
 const DEFAULT_VOICE = "ar-SA-HamedNeural";
+const LOCALES: Record<string, string> = {
+  "ar-SA": "Arabic (Saudi Arabia)",
+  "en-US": "English (US)",
+  "ml-IN": "Malayalam",
+};
 const VOICE_KEY = "edge-tts:voice";
 
 function loadVoicePref() {
@@ -27,7 +32,7 @@ export default function App() {
     fetch("/api/voices")
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`voices: HTTP ${r.status}`))))
       .then((d: { voices: Voice[] }) => {
-        const list = [...d.voices].sort((a, b) => a.ShortName.localeCompare(b.ShortName));
+        const list = d.voices.filter((v) => v.Locale in LOCALES).sort((a, b) => a.ShortName.localeCompare(b.ShortName));
         setVoices(list);
         const current = list.find((v) => v.ShortName === voice) ?? list.find((v) => v.ShortName === DEFAULT_VOICE);
         if (current) {
@@ -51,7 +56,7 @@ export default function App() {
     if (audioUrl) URL.revokeObjectURL(audioUrl);
   }, [audioUrl]);
 
-  const locales = useMemo(() => [...new Set(voices.map((v) => v.Locale))].sort(), [voices]);
+  const locales = useMemo(() => Object.keys(LOCALES).filter((l) => voices.some((v) => v.Locale === l)), [voices]);
   const localeVoices = useMemo(() => voices.filter((v) => v.Locale === locale), [voices, locale]);
 
   function pickLocale(l: string) {
@@ -93,7 +98,9 @@ export default function App() {
           Language
           <select value={locale} onChange={(e) => pickLocale(e.target.value)} disabled={!voices.length}>
             {locales.map((l) => (
-              <option key={l}>{l}</option>
+              <option key={l} value={l}>
+                {LOCALES[l]}
+              </option>
             ))}
           </select>
         </label>
