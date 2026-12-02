@@ -122,6 +122,7 @@ export async function handleTts(request: Request) {
     });
   } catch (error) {
     console.error("tts synthesis failed", error);
-    return errorResponse(502, "TTS_UPSTREAM_ERROR", "failed to synthesize audio");
+    const detail = error instanceof Error ? error.message : String(error);
+    return errorResponse(502, "TTS_UPSTREAM_ERROR", `failed to synthesize audio: ${detail}`);
   }
 }
