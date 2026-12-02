@@ -11,7 +11,11 @@ const DEFAULT_VOICES: Record<Lang, string> = {
 const VOICE_BY_LOCALE_KEY = "edge-tts:voice-by-locale";
 const CONCURRENCY = 3;
 
-const SAMPLE = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ\nപരമകാരുണികനും കരുണാനിധിയുമായ അല്ലാഹുവിന്റെ നാമത്തിൽ.";
+const LANG_ML: Record<Lang, string> = {
+  "ar-SA": "അറബി",
+  "ml-IN": "മലയാളം",
+  "en-US": "ഇംഗ്ലീഷ്",
+};
 
 function loadVoiceByLocale(): Partial<Record<Lang, string>> {
   try {
@@ -19,6 +23,14 @@ function loadVoiceByLocale(): Partial<Record<Lang, string>> {
   } catch {
     return {};
   }
+}
+
+// Text shared into the installed app from another app (Android share menu).
+function takeSharedText(): string {
+  const params = new URLSearchParams(location.search);
+  const shared = [params.get("title"), params.get("text"), params.get("url")].filter(Boolean).join("\n");
+  if (shared) history.replaceState(null, "", location.pathname);
+  return shared;
 }
 
 async function synthesize(text: string, voice: string): Promise<Blob> {
@@ -34,13 +46,16 @@ async function synthesize(text: string, voice: string): Promise<Blob> {
   return res.blob();
 }
 
+type Status = "idle" | "loading" | "playing";
+
 export default function App() {
   const [voices, setVoices] = useState<Voice[]>([]);
   const [picked, setPicked] = useState(loadVoiceByLocale);
-  const [text, setText] = useState(SAMPLE);
-  const [audioUrl, setAudioUrl] = useState<string | null>(null);
-  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [text, setText] = useState(takeSharedText);
+  const [audio, setAudio] = useState<{ url: string; blob: Blob; key: string } | null>(null);
+  const [status, setStatus] = useState<Status>("idle");
+  const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [error, setError] = useState<{ friendly: string; detail?: string } | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
 
   useEffect(() => {
@@ -49,12 +64,14 @@ export default function App() {
       .then((d: { voices: Voice[] }) =>
         setVoices(d.voices.filter((v) => v.Locale in LANGUAGES).sort((a, b) => a.ShortName.localeCompare(b.ShortName)))
       )
-      .catch((e) => setError(String(e.message ?? e)));
+      .catch((e) =>
+        setError({ friendly: "ഇന്റർനെറ്റ് കണക്ഷൻ പരിശോധിക്കുക. (Check the internet connection.)", detail: String(e.message ?? e) })
+      );
   }, []);
 
   useEffect(() => () => {
-    if (audioUrl) URL.revokeObjectURL(audioUrl);
-  }, [audioUrl]);
+    if (audio) URL.revokeObjectURL(audio.url);
+  }, [audio]);
 
   const langs = useMemo(
     () => (Object.keys(LANGUAGES) as Lang[]).filter((l) => voices.some((v) => v.Locale === l)),
@@ -82,93 +99,191 @@ export default function App() {
   }
 
   const segments = useMemo(() => splitByLanguage(text), [text]);
-  const detected = useMemo(() => [...new Set(segments.map((s) => s.lang))], [segments]);
+  // Audio is reused while the text and voices stay the same.
+  const audioKey = useMemo(
+    () => JSON.stringify(segments.map((s) => [voiceFor(s.lang), s.text])),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [segments, picked, voices]
+  );
 
-  async function speak() {
-    if (!segments.length) return;
-    setError(null);
+  // New text or voice: stop the old audio so the big button means "Listen" again.
+  useEffect(() => {
+    const el = audioRef.current;
+    if (el && !el.paused) el.pause();
+  }, [audioKey]);
+
+  async function generate(): Promise<string | null> {
+    if (audio?.key === audioKey) return audio.url;
+    setStatus("loading");
     setProgress({ done: 0, total: segments.length });
     const parts: Blob[] = new Array(segments.length);
     let next = 0;
     let done = 0;
-    try {
-      const worker = async () => {
-        while (next < segments.length) {
-          const i = next++;
-          const seg = segments[i];
-          try {
-            parts[i] = await synthesize(seg.text, voiceFor(seg.lang));
-          } catch (e) {
-            const msg = e instanceof Error ? e.message : String(e);
-            throw new Error(`Part ${i + 1} (${LANGUAGES[seg.lang]}): ${msg}`);
-          }
-          setProgress({ done: ++done, total: segments.length });
+    const worker = async () => {
+      while (next < segments.length) {
+        const i = next++;
+        const seg = segments[i];
+        try {
+          parts[i] = await synthesize(seg.text, voiceFor(seg.lang));
+        } catch (e) {
+          throw new Error(`part ${i + 1} (${LANGUAGES[seg.lang]}): ${e instanceof Error ? e.message : e}`);
         }
-      };
+        setProgress({ done: ++done, total: segments.length });
+      }
+    };
+    try {
       await Promise.all(Array.from({ length: Math.min(CONCURRENCY, segments.length) }, worker));
-      // Every part is MP3 in the same format, so the files can simply be joined.
-      setAudioUrl(URL.createObjectURL(new Blob(parts, { type: "audio/mpeg" })));
-      requestAnimationFrame(() => audioRef.current?.play());
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setProgress(null);
+      setStatus("idle");
+      setError({
+        friendly: "വായിക്കാൻ കഴിഞ്ഞില്ല. വീണ്ടും ശ്രമിക്കുക. (Couldn't read it. Please try again.)",
+        detail: e instanceof Error ? e.message : String(e),
+      });
+      return null;
+    }
+    // Every part is MP3 in the same format, so the files can simply be joined.
+    const blob = new Blob(parts, { type: "audio/mpeg" });
+    const url = URL.createObjectURL(blob);
+    setAudio({ url, blob, key: audioKey });
+    return url;
+  }
+
+  async function listen() {
+    const el = audioRef.current;
+    if (!el) return;
+    if (status === "playing") {
+      el.pause();
+      el.currentTime = 0;
+      setStatus("idle");
+      return;
+    }
+    setError(null);
+    const url = await generate();
+    if (!url) return;
+    if (el.src !== url) el.src = url;
+    try {
+      await el.play();
+      setStatus("playing");
+    } catch {
+      setStatus("idle");
     }
   }
 
-  const busy = progress !== null;
+  async function paste() {
+    setError(null);
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (clip.trim()) setText(clip);
+    } catch {
+      setError({ friendly: "എഴുത്തിനുള്ള പെട്ടിയിൽ അമർത്തിപ്പിടിച്ച് ഒട്ടിക്കുക. (Long-press the text box and choose Paste.)" });
+    }
+  }
+
+  function clear() {
+    audioRef.current?.pause();
+    setStatus("idle");
+    setText("");
+    setError(null);
+  }
+
+  async function share() {
+    if (!audio) return;
+    const url = audio.url;
+    const file = new File([audio.blob], "audio.mp3", { type: "audio/mpeg" });
+    try {
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file] });
+        return;
+      }
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return;
+    }
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "audio.mp3";
+    a.click();
+  }
+
+  const loading = status === "loading";
+  const hasText = segments.length > 0;
+  const ready = audio?.key === audioKey;
 
   return (
     <main>
-      <h1>Edge TTS</h1>
+      <header>
+        <h1>വായിച്ചു കേൾക്കാം</h1>
+        <p className="sub">Read Aloud</p>
+      </header>
 
-      <div className="row">
+      <div className="actions">
+        <button className="secondary" onClick={paste}>
+          📋 ഒട്ടിക്കുക
+          <small>Paste</small>
+        </button>
+        <button className="secondary" onClick={clear} disabled={!text}>
+          ✖ മായ്ക്കുക
+          <small>Clear</small>
+        </button>
+      </div>
+
+      <textarea
+        dir="auto"
+        rows={8}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="WhatsApp സന്ദേശം ഇവിടെ ഒട്ടിക്കുക…"
+      />
+
+      <button className="primary" onClick={listen} disabled={!hasText || loading || !voices.length}>
+        {loading
+          ? `⏳ തയ്യാറാക്കുന്നു… ${progress.total > 1 ? `${progress.done}/${progress.total}` : ""}`
+          : status === "playing"
+            ? "⏹ നിർത്തുക"
+            : "▶ കേൾക്കുക"}
+        <small>{loading ? "Preparing…" : status === "playing" ? "Stop" : "Listen"}</small>
+      </button>
+
+      {ready && !loading && (
+        <button className="secondary wide" onClick={share}>
+          📤 ശബ്ദം അയക്കുക
+          <small>Send audio (WhatsApp…)</small>
+        </button>
+      )}
+
+      {error && (
+        <div className="error" role="alert">
+          <p>{error.friendly}</p>
+          {error.detail && <small>{error.detail}</small>}
+        </div>
+      )}
+
+      <audio
+        ref={audioRef}
+        controls={ready}
+        hidden={!ready}
+        onPlay={() => setStatus("playing")}
+        onPause={() => setStatus((s) => (s === "loading" ? s : "idle"))}
+        onEnded={() => setStatus("idle")}
+      />
+
+      <details>
+        <summary>⚙ ശബ്ദം മാറ്റുക (Change voice)</summary>
         {langs.map((lang) => (
-          <label key={lang} className={detected.includes(lang) ? "active" : undefined}>
-            {LANGUAGES[lang]} voice
+          <label key={lang}>
+            {LANG_ML[lang]} ({LANGUAGES[lang]})
             <select value={voiceFor(lang)} onChange={(e) => pickVoice(lang, e.target.value)}>
               {voices
                 .filter((v) => v.Locale === lang)
                 .map((v) => (
                   <option key={v.ShortName} value={v.ShortName}>
-                    {v.ShortName.replace(`${v.Locale}-`, "").replace(/Neural$/, "")} ({v.Gender})
+                    {v.ShortName.replace(`${v.Locale}-`, "").replace(/Neural$/, "")} (
+                    {v.Gender === "Male" ? "പുരുഷൻ" : "സ്ത്രീ"})
                   </option>
                 ))}
             </select>
           </label>
         ))}
-      </div>
-
-      <textarea
-        dir="auto"
-        rows={10}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) speak();
-        }}
-        placeholder="Type or paste text in Arabic, Malayalam or English…"
-      />
-
-      <p className="muted">
-        {segments.length
-          ? `Detected ${detected.map((l) => LANGUAGES[l]).join(" + ")} · ${segments.length} part${segments.length > 1 ? "s" : ""}`
-          : "No Arabic, Malayalam or English text found"}
-      </p>
-
-      <div className="row">
-        <button onClick={speak} disabled={busy || !segments.length || !voices.length}>
-          {busy ? `Generating ${progress?.done}/${progress?.total}…` : "Speak"}
-        </button>
-        {audioUrl && !busy && (
-          <a href={audioUrl} download="speech.mp3">
-            Download MP3
-          </a>
-        )}
-      </div>
-
-      {error && <p className="error">{error}</p>}
-      {audioUrl && <audio ref={audioRef} src={audioUrl} controls />}
+      </details>
     </main>
   );
 }
