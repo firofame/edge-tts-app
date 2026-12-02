@@ -14,7 +14,9 @@ const MALAYALAM = /[ഀ-ൿ]/;
 const LATIN = /[A-Za-zÀ-ɏ]/;
 
 // Emoji, keycaps, flags and WhatsApp formatting marks (*bold*, _italic_, ~strike~, ```mono```).
-const NOISE = /[\p{Extended_Pictographic}\u{FE0F}\u{20E3}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}*_~`]/gu;
+// Explicit ranges instead of \p{Extended_Pictographic}, which old Android browsers can't parse.
+const NOISE =
+  /[\u{1F000}-\u{1FAFF}\u{2190}-\u{21FF}\u{2300}-\u{23FF}\u{2460}-\u{24FF}\u{25A0}-\u{27BF}\u{2900}-\u{297F}\u{2B00}-\u{2BFF}\u{3030}\u{303D}\u{3297}\u{3299}\u{00A9}\u{00AE}\u{203C}\u{2049}\u{2122}\u{2139}\u{FE0F}\u{20E3}*_~`]/gu;
 
 // Long runs are split so each request stays well under the upstream size limit.
 const MAX_CHARS = 1000;
@@ -27,7 +29,8 @@ function langOf(ch: string): Lang | null {
 }
 
 function hasLetters(s: string) {
-  return /[\p{L}]/u.test(s);
+  for (const ch of s) if (langOf(ch)) return true;
+  return false;
 }
 
 function chunk(text: string): string[] {
