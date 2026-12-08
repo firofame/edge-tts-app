@@ -3,7 +3,8 @@ import { generateSecMsGec } from "./sec-ms-gec";
 
 export const DEFAULT_VOICE = "en-US-AvaMultilingualNeural";
 
-const TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4";
+// Public client id built into Edge (also in every edge-tts library), not a secret.
+const TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4"; // ggignore
 const BASE = "https://speech.platform.bing.com/consumer/speech/synthesize/readaloud";
 const EDGE_VERSION = "143.0.3650.75";
 const EDGE_MAJOR = EDGE_VERSION.split(".")[0];
