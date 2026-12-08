@@ -7,9 +7,10 @@ A minimal text-to-speech web app on Cloudflare Workers: a Vite + React frontend 
 - `GET /api/health`: checks that the Worker is up
 - `GET /api/health/tts`: runs a real synthesis (use this for uptime checks)
 
-The API code in `worker/` (everything except `worker/index.ts`) comes from
-[DIYgod/cloudflare-edge-tts](https://github.com/DIYgod/cloudflare-edge-tts), which has no license file.
-`worker/index.ts` mounts it under `/api`.
+- `worker/index.ts`: the `/api` routes
+- `worker/edge-tts.ts`: talks to the Edge read-aloud service (voice list and synthesis)
+- `worker/sec-ms-gec.ts`: the access token the service requires, from
+  [DIYgod/cloudflare-edge-tts](https://github.com/DIYgod/cloudflare-edge-tts) (ported from rany2/edge-tts)
 
 ## Develop
 
@@ -32,4 +33,4 @@ Use build command `npm run build` and deploy command `npx wrangler deploy`. Each
 
 - The `/api` endpoints have no authentication, so anyone with the URL can use your Worker's quota.
 - This uses Microsoft's unofficial Edge Read Aloud endpoint, which can change without notice. If synthesis
-  starts failing, check upstream for fixes (e.g. to `worker/lib/sec-ms-gec.ts`).
+  starts failing, check upstream for fixes (e.g. to `worker/sec-ms-gec.ts`).
