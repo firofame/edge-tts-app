@@ -18,14 +18,14 @@ export type Speech = { audio: Blob; engine: "gemini" | "edge"; geminiError?: str
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export async function speak(text: string, opts: { apiKey?: string; useGemini: boolean }): Promise<Speech> {
+export async function speak(text: string, opts: { gemini?: Fetcher; useGemini: boolean }): Promise<Speech> {
   const clean = cleanText(text);
   if (!clean) throw new Error("Nothing to read after removing links, emoji and symbols.");
 
   let geminiError: string | undefined;
-  if (opts.useGemini && opts.apiKey) {
+  if (opts.useGemini && opts.gemini) {
     try {
-      const parts = await Promise.all(chunk(clean, GEMINI_PART_CHARS).map((t) => gemini.synthesizePcm(t, opts.apiKey!)));
+      const parts = await Promise.all(chunk(clean, GEMINI_PART_CHARS).map((t) => gemini.synthesizePcm(t, opts.gemini!)));
       return { audio: gemini.wav(parts.flatMap((p) => p.pcm), parts[0].rate), engine: "gemini" };
     } catch (e) {
       geminiError = message(e);

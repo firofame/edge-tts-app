@@ -1,6 +1,6 @@
 interface Env {
-  // Secret: npx wrangler secret put GEMINI_API_KEY
-  GEMINI_API_KEY?: string;
+  // Service binding to the gemini-gateway Worker: the Gemini API without a key.
+  GEMINI: Fetcher;
   GEMINI_LIMITER: RateLimit;
 
   // Telegram bot (secrets). Without the token and webhook secret, /api/telegram answers 503.

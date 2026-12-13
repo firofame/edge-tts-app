@@ -30,9 +30,8 @@ async function geminiTts(request: Request, env: Env) {
   const text = typeof body?.text === "string" ? body.text.trim() : "";
   if (!text) return error(400, "text is required");
   if (text.length > GEMINI_MAX_CHARS) return error(413, `text is longer than ${GEMINI_MAX_CHARS} characters`);
-  if (!env.GEMINI_API_KEY) return error(503, "GEMINI_API_KEY is not set");
   try {
-    return new Response(await gemini.synthesize(text, env.GEMINI_API_KEY), { headers: { "Content-Type": "audio/wav" } });
+    return new Response(await gemini.synthesize(text, env.GEMINI), { headers: { "Content-Type": "audio/wav" } });
   } catch (e) {
     console.error("gemini tts failed", e);
     return error(502, `failed to synthesize audio: ${message(e)}`);
@@ -55,7 +54,7 @@ async function ttsHealth(url: URL, env: Env) {
   try {
     const audio =
       url.searchParams.get("engine") === "gemini"
-        ? await gemini.synthesize("health check", env.GEMINI_API_KEY ?? "")
+        ? await gemini.synthesize("health check", env.GEMINI)
         : await synthesize("health check", DEFAULT_VOICE);
     return Response.json({ ok: true, bytes: audio.size, durationMs: Date.now() - started }, { headers });
   } catch (e) {
