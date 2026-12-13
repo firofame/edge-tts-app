@@ -94,19 +94,18 @@ export async function handle(job: Job, env: Env, firstTry: boolean): Promise<voi
   const status = (text: string) => tg.editMessage(job.chatId, progress.message_id, text, { html: true }).catch(() => {});
   try {
     let text = args;
-    let caption = args;
+    let note = "";
     if (url) {
       const article = await extract(url, env.JINA_API_KEY);
       text = article.content;
-      caption = (article.title ? `${article.title}\n\n` : "") + `Source: ${url}`;
-      if (article.truncated) caption += `\n\n⚠️ Truncated at ${MAX_ARTICLE_CHARS.toLocaleString("en")} characters.`;
+      if (article.truncated) note = `\n⚠️ Only the first ${MAX_ARTICLE_CHARS.toLocaleString("en")} characters were read.`;
       await status("🎙️ Generating audio...");
     }
     await tg.sendChatAction(job.chatId, "record_voice").catch(() => {});
     // Articles are too long for Gemini on the free plan (its WAV for 40,000 characters is over 100 MB), so Edge reads them.
     const speech = await speak(text, { apiKey: env.GEMINI_API_KEY, useGemini: firstTry && !url });
-    await tg.sendAudio(job.chatId, speech.audio, caption, job.messageId);
-    await status(speech.engine === "gemini" || url ? "✅ Done!" : "✅ Done (read with the backup voice).");
+    await tg.sendAudio(job.chatId, speech.audio, job.messageId);
+    await status((speech.engine === "gemini" || url ? "✅ Done!" : "✅ Done (read with the backup voice).") + note);
   } catch (e) {
     console.error("bot job failed", e);
     const friendly = e instanceof ArticleError ? e.message : `Couldn't read it: ${message(e)}`;

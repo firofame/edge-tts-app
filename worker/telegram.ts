@@ -47,12 +47,11 @@ export class Telegram {
     return this.call("sendChatAction", { chat_id: chatId, action });
   }
 
-  // MP3 goes as a voice note; anything else (Gemini's WAV) as an audio file.
-  sendAudio(chatId: number, audio: Blob, caption: string, replyTo?: number) {
+  // MP3 goes as a voice note; anything else (Gemini's WAV) as an audio file. No caption: it replies to the message it reads.
+  sendAudio(chatId: number, audio: Blob, replyTo?: number) {
     const voice = audio.type === "audio/mpeg";
     const form = new FormData();
     form.set("chat_id", String(chatId));
-    form.set("caption", caption.slice(0, 1024));
     if (replyTo) form.set("reply_parameters", JSON.stringify({ message_id: replyTo, allow_sending_without_reply: true }));
     if (voice) {
       form.set("voice", audio, "speech.mp3");
