@@ -1,5 +1,6 @@
 // API under /api/*; everything else is the React app, served as static assets.
 import { DEFAULT_VOICE, listVoices, synthesize } from "./edge-tts";
+import * as gemini from "./gemini-tts";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const error = (status: number, msg: string) => Response.json({ error: { message: msg } }, { status });
@@ -17,6 +18,20 @@ async function tts(request: Request) {
   }
 }
 
+// Main voice. The app falls back to Edge (/api/tts) when this fails.
+async function geminiTts(request: Request, env: Env) {
+  const body = (await request.json().catch(() => null)) as { text?: unknown } | null;
+  const text = typeof body?.text === "string" ? body.text.trim() : "";
+  if (!text) return error(400, "text is required");
+  if (!env.GEMINI_API_KEY) return error(503, "GEMINI_API_KEY is not set");
+  try {
+    return new Response(await gemini.synthesize(text, env.GEMINI_API_KEY), { headers: { "Content-Type": "audio/wav" } });
+  } catch (e) {
+    console.error("gemini tts failed", e);
+    return error(502, `failed to synthesize audio: ${message(e)}`);
+  }
+}
+
 async function voices() {
   try {
     return Response.json({ voices: await listVoices() });
@@ -26,12 +41,15 @@ async function voices() {
   }
 }
 
-// Runs a real synthesis; point uptime checks here.
-async function ttsHealth() {
+// Runs a real synthesis; point uptime checks here. ?engine=gemini checks the Gemini voice.
+async function ttsHealth(url: URL, env: Env) {
   const started = Date.now();
   const headers = { "Cache-Control": "no-store" };
   try {
-    const audio = await synthesize("health check", DEFAULT_VOICE);
+    const audio =
+      url.searchParams.get("engine") === "gemini"
+        ? await gemini.synthesize("health check", env.GEMINI_API_KEY ?? "")
+        : await synthesize("health check", DEFAULT_VOICE);
     return Response.json({ ok: true, bytes: audio.size, durationMs: Date.now() - started }, { headers });
   } catch (e) {
     console.error("tts health check failed", e);
@@ -40,17 +58,20 @@ async function ttsHealth() {
 }
 
 export default {
-  async fetch(request) {
-    const { pathname } = new URL(request.url);
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const { pathname } = url;
     switch (`${request.method} ${pathname}`) {
       case "POST /api/tts":
         return tts(request);
+      case "POST /api/tts/gemini":
+        return geminiTts(request, env);
       case "GET /api/voices":
         return voices();
       case "GET /api/health":
         return Response.json({ ok: true });
       case "GET /api/health/tts":
-        return ttsHealth();
+        return ttsHealth(url, env);
       default:
         return error(404, "not found");
     }
