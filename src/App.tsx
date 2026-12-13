@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { LANGUAGES, splitByLanguage, type Lang } from "./segment";
+import { LANGUAGES, chunk, cleanText, splitByLanguage, type Lang } from "./segment";
 
 type Voice = { ShortName: string; FriendlyName: string; Locale: string; Gender: string };
 
@@ -10,6 +10,8 @@ const DEFAULT_VOICES: Record<Lang, string> = {
 };
 const VOICE_BY_LOCALE_KEY = "edge-tts:voice-by-locale";
 const CONCURRENCY = 3;
+// Gemini reads mixed Arabic/Malayalam in one voice, so it gets whole paragraphs, not per-language runs.
+const GEMINI_MAX_CHARS = 1500;
 
 function loadVoiceByLocale(): Partial<Record<Lang, string>> {
   try {
@@ -27,11 +29,11 @@ function takeSharedText(): string {
   return shared;
 }
 
-async function synthesize(text: string, voice: string): Promise<Blob> {
-  const res = await fetch("/api/tts", {
+async function post(path: string, body: object): Promise<Blob> {
+  const res = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, voice }),
+    body: JSON.stringify(body),
   });
   if (!res.ok) {
     const body = await res.json().catch(() => null);
@@ -40,13 +42,46 @@ async function synthesize(text: string, voice: string): Promise<Blob> {
   return res.blob();
 }
 
+// Runs fn over every item, a few at a time, keeping results in order.
+// Rejects on the first failure, and no new items are started after it.
+async function runAll<T>(items: T[], fn: (item: T, i: number) => Promise<Blob>, onDone: () => void): Promise<Blob[]> {
+  const out: Blob[] = new Array(items.length);
+  let next = 0;
+  let failed = false;
+  const worker = async () => {
+    while (!failed && next < items.length) {
+      const i = next++;
+      try {
+        out[i] = await fn(items[i], i);
+      } catch (e) {
+        failed = true;
+        throw e;
+      }
+      onDone();
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, items.length) }, worker));
+  return out;
+}
+
+// Gemini parts are 16-bit mono WAVs with the same 44-byte header; join their samples under one header.
+async function joinWav(parts: Blob[]): Promise<Blob> {
+  if (parts.length === 1) return parts[0];
+  const buffers = await Promise.all(parts.map((p) => p.arrayBuffer()));
+  const header = new DataView(buffers[0].slice(0, 44));
+  const size = buffers.reduce((n, b) => n + b.byteLength - 44, 0);
+  header.setUint32(4, 36 + size, true);
+  header.setUint32(40, size, true);
+  return new Blob([header.buffer, ...buffers.map((b) => b.slice(44))], { type: "audio/wav" });
+}
+
 type Status = "idle" | "loading" | "playing";
 
 export default function App() {
   const [voices, setVoices] = useState<Voice[]>([]);
   const [picked, setPicked] = useState(loadVoiceByLocale);
   const [text, setText] = useState(takeSharedText);
-  const [audio, setAudio] = useState<{ url: string; blob: Blob; key: string } | null>(null);
+  const [audio, setAudio] = useState<{ url: string; blob: Blob; key: string; backup: boolean } | null>(null);
   const [status, setStatus] = useState<Status>("idle");
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [error, setError] = useState<{ friendly: string; detail?: string } | null>(null);
@@ -94,12 +129,16 @@ export default function App() {
   }
 
   const segments = useMemo(() => splitByLanguage(text), [text]);
-  // Audio is reused while the text and voices stay the same.
-  const audioKey = useMemo(
-    () => JSON.stringify(segments.map((s) => [voiceFor(s.lang), s.text])),
+  const geminiParts = useMemo(() => (segments.length ? chunk(cleanText(text), GEMINI_MAX_CHARS) : []), [text, segments]);
+  // Audio is reused while what it was made from stays the same: the text for Gemini audio,
+  // the text and backup voices for Edge audio (so changing a backup voice keeps Gemini audio).
+  const geminiKey = useMemo(() => "gemini:" + JSON.stringify(geminiParts), [geminiParts]);
+  const edgeKey = useMemo(
+    () => "edge:" + JSON.stringify(segments.map((s) => [voiceFor(s.lang), s.text])),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [segments, picked, voices]
   );
+  const audioKey = audio?.backup ? edgeKey : geminiKey;
 
   // New text or voice: stop the old audio so the big button means "Listen" again.
   useEffect(() => {
@@ -107,39 +146,46 @@ export default function App() {
     if (el && !el.paused) el.pause();
   }, [audioKey]);
 
+  // Gemini first; if any part fails, the whole message is read with the Edge voices instead.
   async function generate(): Promise<string | null> {
     if (audio?.key === audioKey) return audio.url;
     setStatus("loading");
-    setProgress({ done: 0, total: segments.length });
-    const parts: Blob[] = new Array(segments.length);
-    let next = 0;
-    let done = 0;
-    const worker = async () => {
-      while (next < segments.length) {
-        const i = next++;
-        const seg = segments[i];
-        try {
-          parts[i] = await synthesize(seg.text, voiceFor(seg.lang));
-        } catch (e) {
-          throw new Error(`part ${i + 1} (${LANGUAGES[seg.lang]}): ${e instanceof Error ? e.message : e}`);
-        }
-        setProgress({ done: ++done, total: segments.length });
-      }
-    };
+    let blob: Blob;
+    let backup = false;
     try {
-      await Promise.all(Array.from({ length: Math.min(CONCURRENCY, segments.length) }, worker));
-    } catch (e) {
-      setStatus("idle");
-      setError({
-        friendly: "Couldn't read it. Please try again.",
-        detail: e instanceof Error ? e.message : String(e),
-      });
-      return null;
+      let done = 0;
+      setProgress({ done, total: geminiParts.length });
+      const parts = await runAll(geminiParts, (t) => post("/api/tts/gemini", { text: t }), () =>
+        setProgress({ done: ++done, total: geminiParts.length })
+      );
+      blob = await joinWav(parts);
+    } catch (geminiError) {
+      console.warn("Gemini failed, using Edge voices", geminiError);
+      backup = true;
+      let done = 0;
+      setProgress({ done, total: segments.length });
+      try {
+        const parts = await runAll(
+          segments,
+          (seg, i) =>
+            post("/api/tts", { text: seg.text, voice: voiceFor(seg.lang) }).catch((e) => {
+              throw new Error(`part ${i + 1} (${LANGUAGES[seg.lang]}): ${e instanceof Error ? e.message : e}`);
+            }),
+          () => setProgress({ done: ++done, total: segments.length })
+        );
+        // Every Edge part is MP3 in the same format, so the files can simply be joined.
+        blob = new Blob(parts, { type: "audio/mpeg" });
+      } catch (e) {
+        setStatus("idle");
+        setError({
+          friendly: "Couldn't read it. Please try again.",
+          detail: `Gemini: ${geminiError instanceof Error ? geminiError.message : geminiError}; Edge: ${e instanceof Error ? e.message : e}`,
+        });
+        return null;
+      }
     }
-    // Every part is MP3 in the same format, so the files can simply be joined.
-    const blob = new Blob(parts, { type: "audio/mpeg" });
     const url = URL.createObjectURL(blob);
-    setAudio({ url, blob, key: audioKey });
+    setAudio({ url, blob, key: backup ? edgeKey : geminiKey, backup });
     return url;
   }
 
@@ -214,7 +260,8 @@ export default function App() {
   async function share() {
     if (!audio) return;
     const url = audio.url;
-    const file = new File([audio.blob], "audio.mp3", { type: "audio/mpeg" });
+    const name = audio.blob.type === "audio/wav" ? "audio.wav" : "audio.mp3";
+    const file = new File([audio.blob], name, { type: audio.blob.type });
     try {
       if (navigator.canShare?.({ files: [file] })) {
         await navigator.share({ files: [file] });
@@ -225,7 +272,7 @@ export default function App() {
     }
     const a = document.createElement("a");
     a.href = url;
-    a.download = "audio.mp3";
+    a.download = name;
     a.click();
   }
 
@@ -257,7 +304,7 @@ export default function App() {
         placeholder="Paste the WhatsApp message here…"
       />
 
-      <button className="primary" onClick={listen} disabled={!hasText || loading || !voices.length}>
+      <button className="primary" onClick={listen} disabled={!hasText || loading}>
         {loading
           ? `⏳ Preparing… ${progress.total > 1 ? `${progress.done}/${progress.total}` : ""}`
           : status === "playing"
@@ -287,8 +334,10 @@ export default function App() {
         onEnded={() => setStatus("idle")}
       />
 
+      {ready && audio?.backup && !loading && <small className="note">Read with the backup voice.</small>}
+
       <details>
-        <summary>⚙ Change voice</summary>
+        <summary>⚙ Change backup voice</summary>
         {langs.map((lang) => (
           <label key={lang}>
             {LANGUAGES[lang]}
