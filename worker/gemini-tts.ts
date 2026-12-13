@@ -2,6 +2,7 @@
 export const GEMINI_MODEL = "gemini-3.8-flash-lite-tts";
 export const GEMINI_VOICE = "Arlo";
 
+// Requests go through the gemini-gateway service binding, which adds the API key.
 const URL_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 const TIMEOUT_MS = 60_000;
 const SAMPLE_RATE = 24_000; // Gemini TTS audio is 16-bit mono at 24 kHz
@@ -65,16 +66,16 @@ export function wav(pcm: Uint8Array[], rate: number): Blob {
 export type Pcm = { pcm: Uint8Array[]; rate: number };
 
 // Returns a WAV. Throws on any failure (busy, blocked, cut short, no audio) so the caller can fall back.
-export async function synthesize(text: string, apiKey: string): Promise<Blob> {
-  const { pcm, rate } = await synthesizePcm(text, apiKey);
+export async function synthesize(text: string, gateway: Fetcher): Promise<Blob> {
+  const { pcm, rate } = await synthesizePcm(text, gateway);
   return wav(pcm, rate);
 }
 
 // The raw 16-bit mono samples, so several parts can be joined under one WAV header.
-export async function synthesizePcm(text: string, apiKey: string): Promise<Pcm> {
-  const res = await fetch(`${URL_BASE}/${GEMINI_MODEL}:generateContent`, {
+export async function synthesizePcm(text: string, gateway: Fetcher): Promise<Pcm> {
+  const res = await gateway.fetch(`${URL_BASE}/${GEMINI_MODEL}:generateContent`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+    headers: { "Content-Type": "application/json" },
     signal: AbortSignal.timeout(TIMEOUT_MS),
     body: JSON.stringify({
       contents: [{ parts: [{ text: "## Transcript:\n" + text }] }],

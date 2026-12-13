@@ -5,6 +5,9 @@
   "compatibility_date": "2026-04-10",
   "workers_dev": true,
   "observability": { "enabled": true },
+  // Gemini goes through the gemini-gateway Worker, which holds the shared keys (Secrets Store)
+  // and switches key when one runs out of quota. "remote" lets `wrangler dev` use the deployed gateway.
+  "services": [{ "binding": "GEMINI", "service": "gemini-gateway", "entrypoint": "Gemini", "remote": true }],
   // Caps Gemini requests per visitor IP, since /api/tts/gemini spends the Gemini key's quota.
   "ratelimits": [
     { "name": "GEMINI_LIMITER", "namespace_id": "4207", "simple": { "limit": 20, "period": 60 } },

@@ -7,7 +7,8 @@ If Gemini fails for any part of a message, the whole message is read with Micros
 (one voice per language), and the app shows "Read with the backup voice". Before speaking, links, emoji and symbols
 such as `* _ ~ / # |` and `✍️` are removed (`cleanText` in `src/segment.ts`).
 
-- `POST /api/tts/gemini` with `{"text": "..."}`: returns `audio/wav` (needs the `GEMINI_API_KEY` secret).
+- `POST /api/tts/gemini` with `{"text": "..."}`: returns `audio/wav`. The Gemini key is not in this Worker:
+  requests go through the `GEMINI` service binding to the private `gemini-gateway` Worker, which holds the shared keys.
   Refuses text over 2,000 characters, and more than 20 requests a minute per IP (the `GEMINI_LIMITER` binding
   in `wrangler.jsonc`); the app then uses Edge.
 - `GET /api/voices`: list available Edge voices
@@ -56,15 +57,14 @@ curl "https://api.telegram.org/bot$TOKEN/setWebhook" \
 
 ```bash
 npm install
-echo 'GEMINI_API_KEY=...' > .dev.vars   # optional; without it the app always uses Edge
 npm run dev        # Vite dev server; the Worker runs in workerd via @cloudflare/vite-plugin
+                   # Gemini calls use the deployed gemini-gateway (needs `npx wrangler login`)
 ```
 
 ## Deploy
 
 ```bash
 npx wrangler login
-npx wrangler secret put GEMINI_API_KEY   # once
 npm run deploy     # vite build && wrangler deploy
 ```
 
