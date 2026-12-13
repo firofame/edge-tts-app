@@ -27,8 +27,8 @@ such as `* _ ~ / # |` and `✍️` are removed (`cleanText` in `src/segment.ts`)
 
 ## Telegram bot
 
-The same Worker runs [@MalayalamTTS_bot](https://t.me/MalayalamTTS_bot) (moved here from the Azure Functions bot in
-`firofame/MalayalamTTS_bot`). Send it text, `/tts text`, or a blog-post link (`/url link`), and it replies with audio.
+The same Worker runs [@MalayalamTTS_bot](https://t.me/MalayalamTTS_bot), a private bot (only chats listed in
+`ALLOWED_CHAT_IDS`). Send it text, `/tts text`, or a blog-post link (`/url link`), and it replies with audio.
 
 - The webhook (`POST /api/telegram`) checks Telegram's secret header and puts the message on the `tts-telegram` queue;
   the queue consumer does the slow work, so Telegram never waits.
