@@ -42,14 +42,21 @@ async function post(path: string, body: object): Promise<Blob> {
   return res.blob();
 }
 
-// Runs fn over every item, a few at a time, keeping results in order. Rejects on the first failure.
+// Runs fn over every item, a few at a time, keeping results in order.
+// Rejects on the first failure, and no new items are started after it.
 async function runAll<T>(items: T[], fn: (item: T, i: number) => Promise<Blob>, onDone: () => void): Promise<Blob[]> {
   const out: Blob[] = new Array(items.length);
   let next = 0;
+  let failed = false;
   const worker = async () => {
-    while (next < items.length) {
+    while (!failed && next < items.length) {
       const i = next++;
-      out[i] = await fn(items[i], i);
+      try {
+        out[i] = await fn(items[i], i);
+      } catch (e) {
+        failed = true;
+        throw e;
+      }
       onDone();
     }
   };
@@ -123,12 +130,15 @@ export default function App() {
 
   const segments = useMemo(() => splitByLanguage(text), [text]);
   const geminiParts = useMemo(() => (segments.length ? chunk(cleanText(text), GEMINI_MAX_CHARS) : []), [text, segments]);
-  // Audio is reused while the text and voices stay the same.
-  const audioKey = useMemo(
-    () => JSON.stringify([geminiParts, segments.map((s) => [voiceFor(s.lang), s.text])]),
+  // Audio is reused while what it was made from stays the same: the text for Gemini audio,
+  // the text and backup voices for Edge audio (so changing a backup voice keeps Gemini audio).
+  const geminiKey = useMemo(() => "gemini:" + JSON.stringify(geminiParts), [geminiParts]);
+  const edgeKey = useMemo(
+    () => "edge:" + JSON.stringify(segments.map((s) => [voiceFor(s.lang), s.text])),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [segments, picked, voices]
   );
+  const audioKey = audio?.backup ? edgeKey : geminiKey;
 
   // New text or voice: stop the old audio so the big button means "Listen" again.
   useEffect(() => {
@@ -175,7 +185,7 @@ export default function App() {
       }
     }
     const url = URL.createObjectURL(blob);
-    setAudio({ url, blob, key: audioKey, backup });
+    setAudio({ url, blob, key: backup ? edgeKey : geminiKey, backup });
     return url;
   }
 

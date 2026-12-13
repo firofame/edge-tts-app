@@ -4,7 +4,7 @@ export const GEMINI_VOICE = "Arlo";
 
 const URL_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 const TIMEOUT_MS = 60_000;
-const SAMPLE_RATE = 24_000; // Gemini TTS returns 16-bit mono PCM at 24 kHz
+const SAMPLE_RATE = 24_000; // Gemini TTS audio is 16-bit mono at 24 kHz
 
 type Part = { inlineData?: { mimeType?: string; data?: string } };
 type Answer = {
@@ -18,6 +18,24 @@ function fromBase64(b64: string): Uint8Array {
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
+}
+
+// Gemini sends a complete WAV, or raw PCM with the rate in the MIME type. Returns the samples and their rate.
+function samples(bytes: Uint8Array, mimeType: string): { pcm: Uint8Array; rate: number | null } {
+  const ascii = (at: number) => String.fromCharCode(...bytes.subarray(at, at + 4));
+  if (bytes.length < 12 || ascii(0) !== "RIFF" || ascii(8) !== "WAVE") {
+    const m = /rate=(\d+)/.exec(mimeType);
+    return { pcm: bytes, rate: m ? Number(m[1]) : null };
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let rate: number | null = null;
+  for (let at = 12; at + 8 <= bytes.length; ) {
+    const size = view.getUint32(at + 4, true);
+    if (ascii(at) === "fmt ") rate = view.getUint32(at + 12, true);
+    if (ascii(at) === "data") return { pcm: bytes.subarray(at + 8, Math.min(at + 8 + size, bytes.length)), rate };
+    at += 8 + size + (size % 2);
+  }
+  throw new Error("WAV without a data chunk");
 }
 
 // 44-byte WAV header for 16-bit mono PCM.
@@ -66,9 +84,9 @@ export async function synthesize(text: string, apiKey: string): Promise<Blob> {
   const pcm: Uint8Array[] = [];
   for (const part of candidate.content?.parts ?? []) {
     if (!part.inlineData?.data) continue;
-    const m = /rate=(\d+)/.exec(part.inlineData.mimeType ?? "");
-    if (m) rate = Number(m[1]);
-    pcm.push(fromBase64(part.inlineData.data));
+    const s = samples(fromBase64(part.inlineData.data), part.inlineData.mimeType ?? "");
+    if (s.rate) rate = s.rate;
+    pcm.push(s.pcm);
   }
   if (!pcm.length) throw new Error(`${GEMINI_MODEL}: no audio (${candidate.finishReason ?? "unknown"})`);
   return wav(pcm, rate);
