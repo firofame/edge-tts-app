@@ -7,7 +7,9 @@ If Gemini fails for any part of a message, the whole message is read with Micros
 (one voice per language), and the app shows "Read with the backup voice". Before speaking, links, emoji and symbols
 such as `* _ ~ / # |` and `✍️` are removed (`cleanText` in `src/segment.ts`).
 
-- `POST /api/tts/gemini` with `{"text": "..."}`: returns `audio/wav` (needs the `GEMINI_API_KEY` secret)
+- `POST /api/tts/gemini` with `{"text": "..."}`: returns `audio/wav` (needs the `GEMINI_API_KEY` secret).
+  Refuses text over 2,000 characters, and more than 20 requests a minute per IP (the `GEMINI_LIMITER` binding
+  in `wrangler.jsonc`); the app then uses Edge.
 - `GET /api/voices`: list available Edge voices
 - `POST /api/tts` with `{"text": "...", "voice": "ar-SA-HamedNeural"}`: Edge, returns `audio/mpeg`
 - `GET /api/health`: checks that the Worker is up
@@ -40,6 +42,7 @@ Use build command `npm run build` and deploy command `npx wrangler deploy`. Each
 
 ## Caveats
 
-- The `/api` endpoints have no authentication, so anyone with the URL can use your Worker's quota.
+- The `/api` endpoints have no authentication, so anyone with the URL can use your Worker's quota. The Gemini
+  route is rate-limited per IP, but a per-key quota or budget alert in Google AI Studio is still a good backstop.
 - This uses Microsoft's unofficial Edge Read Aloud endpoint, which can change without notice. If synthesis
   starts failing, check upstream for fixes (e.g. to `worker/sec-ms-gec.ts`).

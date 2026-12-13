@@ -21,12 +21,16 @@ const NOISE =
 // ZWJ/ZWNJ are kept only after a Malayalam letter (chillu letters need them); emoji sequences leave stray ones.
 const JOINER = /([\s\S]?)[\u200C\u200D]/g;
 const MALAYALAM_BEFORE_JOINER = /[\u0D00-\u0D7F]/;
-const LINK = /\b(?:https?:\/\/|www\.)\S+/gi;
+// Links with a scheme or www., and domains followed by a path such as bit.ly/x.
+const LINK = /\b(?:https?:\/\/|www\.)\S+|\b(?:[a-z0-9-]+\.)+[a-z]{2,}\/\S*/gi;
+// Bare domains without a path; lowercase TLDs only, so run-on sentences like "time.In the" are kept.
+const BARE_DOMAIN = /\b(?:[A-Za-z0-9-]+\.)+(?:com|org|net|info|in|io|co|me|app|dev|ly|gl|gov|edu|sa|ae|uk|us)\b/g;
 
 // Text as it should be spoken: no links, emoji or symbols, tidy spacing.
 export function cleanText(input: string): string {
   return input
     .replace(LINK, " ")
+    .replace(BARE_DOMAIN, " ")
     .replace(NOISE, " ")
     .replace(JOINER, (m, before: string) => (MALAYALAM_BEFORE_JOINER.test(before) ? m : before))
     .replace(/[ \t]+/g, " ")

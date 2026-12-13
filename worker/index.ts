@@ -18,11 +18,17 @@ async function tts(request: Request) {
   }
 }
 
-// Main voice. The app falls back to Edge (/api/tts) when this fails.
+// The app sends at most 1,500 characters per request; refuse anything much bigger.
+const GEMINI_MAX_CHARS = 2000;
+
+// Main voice. The app falls back to Edge (/api/tts) when this fails, including when it is refused here.
 async function geminiTts(request: Request, env: Env) {
+  const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+  if (!(await env.GEMINI_LIMITER.limit({ key: ip })).success) return error(429, "too many requests");
   const body = (await request.json().catch(() => null)) as { text?: unknown } | null;
   const text = typeof body?.text === "string" ? body.text.trim() : "";
   if (!text) return error(400, "text is required");
+  if (text.length > GEMINI_MAX_CHARS) return error(413, `text is longer than ${GEMINI_MAX_CHARS} characters`);
   if (!env.GEMINI_API_KEY) return error(503, "GEMINI_API_KEY is not set");
   try {
     return new Response(await gemini.synthesize(text, env.GEMINI_API_KEY), { headers: { "Content-Type": "audio/wav" } });
