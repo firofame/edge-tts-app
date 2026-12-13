@@ -13,7 +13,10 @@ type Answer = {
   error?: { message?: string };
 };
 
+// Uint8Array.fromBase64 is native and much cheaper on CPU; atob is the fallback for older runtimes.
 function fromBase64(b64: string): Uint8Array {
+  const native = (Uint8Array as unknown as { fromBase64?: (s: string) => Uint8Array }).fromBase64;
+  if (native) return native(b64);
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
@@ -39,7 +42,7 @@ function samples(bytes: Uint8Array, mimeType: string): { pcm: Uint8Array; rate: 
 }
 
 // 44-byte WAV header for 16-bit mono PCM.
-function wav(pcm: Uint8Array[], rate: number): Blob {
+export function wav(pcm: Uint8Array[], rate: number): Blob {
   const size = pcm.reduce((n, p) => n + p.length, 0);
   const h = new DataView(new ArrayBuffer(44));
   const ascii = (at: number, s: string) => [...s].forEach((c, i) => h.setUint8(at + i, c.charCodeAt(0)));
@@ -59,8 +62,16 @@ function wav(pcm: Uint8Array[], rate: number): Blob {
   return new Blob([h.buffer, ...pcm], { type: "audio/wav" });
 }
 
+export type Pcm = { pcm: Uint8Array[]; rate: number };
+
 // Returns a WAV. Throws on any failure (busy, blocked, cut short, no audio) so the caller can fall back.
 export async function synthesize(text: string, apiKey: string): Promise<Blob> {
+  const { pcm, rate } = await synthesizePcm(text, apiKey);
+  return wav(pcm, rate);
+}
+
+// The raw 16-bit mono samples, so several parts can be joined under one WAV header.
+export async function synthesizePcm(text: string, apiKey: string): Promise<Pcm> {
   const res = await fetch(`${URL_BASE}/${GEMINI_MODEL}:generateContent`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
@@ -89,5 +100,5 @@ export async function synthesize(text: string, apiKey: string): Promise<Blob> {
     pcm.push(s.pcm);
   }
   if (!pcm.length) throw new Error(`${GEMINI_MODEL}: no audio (${candidate.finishReason ?? "unknown"})`);
-  return wav(pcm, rate);
+  return { pcm, rate };
 }

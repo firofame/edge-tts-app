@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { LANGUAGES, chunk, cleanText, splitByLanguage, type Lang } from "./segment";
+import { LANGUAGES, chunk, cleanText, splitByLanguage, type Lang } from "../shared/segment";
 
 type Voice = { ShortName: string; FriendlyName: string; Locale: string; Gender: string };
 

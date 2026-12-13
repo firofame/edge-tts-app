@@ -72,7 +72,7 @@ export function chunk(text: string, max = MAX_CHARS): string[] {
   return out.map((s) => s.trim()).filter(Boolean);
 }
 
-export function splitByLanguage(input: string): Segment[] {
+export function splitByLanguage(input: string, max = MAX_CHARS): Segment[] {
   const text = cleanText(input);
   const runs: Segment[] = [];
   let pending = ""; // neutral characters before the first letter
@@ -93,5 +93,5 @@ export function splitByLanguage(input: string): Segment[] {
   return runs
     .map((r) => ({ lang: r.lang, text: r.text.replace(/[ \t]+/g, " ").replace(/^[\s:;,.\-–—|]+/, "").replace(/[\s:;|\-–—]+$/, "").trim() }))
     .filter((r) => hasLetters(r.text))
-    .flatMap((r) => chunk(r.text).map((t) => ({ lang: r.lang, text: t })));
+    .flatMap((r) => chunk(r.text, max).map((t) => ({ lang: r.lang, text: t })));
 }

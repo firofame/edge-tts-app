@@ -1,0 +1,64 @@
+// Readable article text from a URL, via the Jina Reader service (strips navigation, headers and footers).
+const READER_URL = "https://r.jina.ai/";
+export const MAX_ARTICLE_CHARS = 40_000;
+const CONTENT_MARKER = "Markdown Content:\n";
+const SENTENCE_END = /[.!?।]\s|\n/g;
+
+export class ArticleError extends Error {}
+
+// A whole message that is nothing but a URL is treated as an article request.
+export const isUrl = (text: string) => /^https?:\/\/\S+$/.test(text.trim());
+
+function parse(body: string): { title: string; markdown: string } {
+  const at = body.indexOf(CONTENT_MARKER);
+  if (at === -1) return { title: "", markdown: body };
+  const title = /^Title: (.*)$/m.exec(body.slice(0, at))?.[1]?.trim() ?? "";
+  return { title, markdown: body.slice(at + CONTENT_MARKER.length) };
+}
+
+// Markdown to plain prose suitable for speech.
+function stripMarkdown(text: string): string {
+  return text
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ") // images
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1") // links keep their text
+    .replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, "") // headings
+    .replace(/^[ \t]*([-*_][ \t]*){3,}$/gm, " ") // horizontal rules
+    .replace(/`{1,3}/g, " ")
+    .replace(/\*+|_+/g, " ")
+    .replace(/^[ \t]*>[ \t]?/gm, "") // blockquotes
+    .replace(/^[ \t]*[-*+][ \t]+/gm, "") // list bullets
+    .replace(/[ \t]+/g, " ")
+    .replace(/^[ \t]+$/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+// Cut to MAX_ARTICLE_CHARS, ending on a sentence boundary when one is nearby.
+function truncate(text: string): string {
+  const window = text.slice(0, MAX_ARTICLE_CHARS);
+  let cut = -1;
+  for (const m of window.matchAll(SENTENCE_END)) cut = m.index + 1;
+  return (cut > MAX_ARTICLE_CHARS / 2 ? window.slice(0, cut) : window).trimEnd();
+}
+
+export async function extract(url: string, apiKey?: string): Promise<{ title: string; content: string; truncated: boolean }> {
+  let res: Response;
+  try {
+    res = await fetch(READER_URL + url, {
+      headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
+      signal: AbortSignal.timeout(60_000),
+    });
+  } catch {
+    throw new ArticleError("Could not reach the article service. Please try again later.");
+  }
+  if (res.status === 429) throw new ArticleError("Article service rate limit reached. Please try again later.");
+  if ([401, 403, 451].includes(res.status)) throw new ArticleError("Could not read this page. It may be paywalled, private, or blocked.");
+  if (!res.ok) throw new ArticleError("Could not read this page. It may be unavailable or unsupported.");
+  const body = await res.text();
+  if (!body.trim()) throw new ArticleError("The article service returned an empty page.");
+  const { title, markdown } = parse(body);
+  const content = stripMarkdown(markdown);
+  if (!content) throw new ArticleError("No readable article text found on this page.");
+  const truncated = content.length > MAX_ARTICLE_CHARS;
+  return { title, content: truncated ? truncate(content) : content, truncated };
+}
