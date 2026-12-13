@@ -1,6 +1,7 @@
 // API under /api/*; everything else is the React app, served as static assets.
 import { DEFAULT_VOICE, listVoices, synthesize } from "./edge-tts";
 import * as gemini from "./gemini-tts";
+import * as bot from "./bot";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const error = (status: number, msg: string) => Response.json({ error: { message: msg } }, { status });
@@ -78,8 +79,11 @@ export default {
         return Response.json({ ok: true });
       case "GET /api/health/tts":
         return ttsHealth(url, env);
+      case "POST /api/telegram":
+        return bot.webhook(request, env);
       default:
         return error(404, "not found");
     }
   },
-} satisfies ExportedHandler<Env>;
+  queue: bot.consume,
+} satisfies ExportedHandler<Env, bot.Job>;
