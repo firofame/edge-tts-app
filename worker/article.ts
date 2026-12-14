@@ -12,7 +12,11 @@ const MAX_CAPTION_CHARS = 300;
 export function articleUrl(text: string): string | null {
   const urls = text.match(/https?:\/\/\S+/g);
   if (urls?.length !== 1) return null;
-  return text.replace(urls[0], "").trim().length <= MAX_CAPTION_CHARS ? urls[0] : null;
+  if (text.replace(urls[0], "").trim().length > MAX_CAPTION_CHARS) return null;
+  // Sentence punctuation after a link ("see https://x.com/post.") is not part of it; ")" only when unbalanced.
+  let url = urls[0].replace(/[.,;:!?'"]+$/, "");
+  if (url.endsWith(")") && !url.includes("(")) url = url.slice(0, -1).replace(/[.,;:!?'"]+$/, "");
+  return url;
 }
 
 function parse(body: string): { title: string; markdown: string } {
