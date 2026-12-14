@@ -6,8 +6,14 @@ const SENTENCE_END = /[.!?।]\s|\n/g;
 
 export class ArticleError extends Error {}
 
-// A whole message that is nothing but a URL is treated as an article request.
-export const isUrl = (text: string) => /^https?:\/\/\S+$/.test(text.trim());
+// A message with one link and at most a short caption (e.g. a shared "Title\nURL") is an article request.
+// Longer text that merely contains a link is read as text.
+const MAX_CAPTION_CHARS = 300;
+export function articleUrl(text: string): string | null {
+  const urls = text.match(/https?:\/\/\S+/g);
+  if (urls?.length !== 1) return null;
+  return text.replace(urls[0], "").trim().length <= MAX_CAPTION_CHARS ? urls[0] : null;
+}
 
 function parse(body: string): { title: string; markdown: string } {
   const at = body.indexOf(CONTENT_MARKER);
