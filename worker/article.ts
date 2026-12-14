@@ -47,19 +47,17 @@ function truncate(text: string): string {
   return (cut > MAX_ARTICLE_CHARS / 2 ? window.slice(0, cut) : window).trimEnd();
 }
 
-// Less than this is usually a bot-check page or just the headline, not the article.
+// Less than this is often a bot-check page or just the headline, not the article.
 const MIN_ARTICLE_CHARS = 300;
 
 export async function extract(url: string, apiKey?: string): Promise<{ title: string; content: string; truncated: boolean }> {
-  let article = await read(url, apiKey, false);
-  if (article.content.length < MIN_ARTICLE_CHARS) {
-    // Retry past Jina's cache with a full browser, which gets through bot checks such as Cloudflare's.
-    console.warn("short article, retrying with browser", url, article.content.length);
-    article = await read(url, apiKey, true).catch(() => article);
-  }
-  if (article.content.length < MIN_ARTICLE_CHARS)
-    throw new ArticleError("Could only read the title of this page. The site may be blocking the reader; please try again later.");
-  return article;
+  const article = await read(url, apiKey, false);
+  if (article.content.length >= MIN_ARTICLE_CHARS) return article;
+  // Retry past Jina's cache with a full browser, which gets through bot checks such as Cloudflare's.
+  // Keep the longer result, so a genuinely short article is still read.
+  console.warn("short article, retrying with browser", new URL(url).host, article.content.length);
+  const retry = await read(url, apiKey, true).catch(() => article);
+  return retry.content.length > article.content.length ? retry : article;
 }
 
 async function read(url: string, apiKey: string | undefined, browser: boolean) {
