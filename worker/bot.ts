@@ -46,12 +46,14 @@ export async function webhook(request: Request, env: Env): Promise<Response> {
   return Response.json({ ok: true });
 }
 
-function parseCommand(job: Job): { command: string | null; args: string } {
+export function parseCommand(job: Pick<Job, "text" | "commandLength">): { command: string | null; args: string } {
   const { text, commandLength } = job;
   if (commandLength) return { command: text.slice(0, commandLength).split("@")[0], args: text.slice(commandLength).trim() };
   if (text.startsWith("/")) {
-    const [first, ...rest] = text.split(" ");
-    return { command: first.split("@")[0], args: rest.join(" ").trim() };
+    // The command ends at the first space or line break ("/tts\nline one" keeps "line one").
+    const end = text.search(/\s/);
+    const first = end === -1 ? text : text.slice(0, end);
+    return { command: first.split("@")[0], args: end === -1 ? "" : text.slice(end).trim() };
   }
   return { command: null, args: text.trim() };
 }

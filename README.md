@@ -9,7 +9,7 @@ such as `* _ ~ / # |` and `✍️` are removed (`cleanText` in `src/segment.ts`)
 
 - `POST /api/tts/gemini` with `{"text": "..."}`: returns `audio/wav`. The Gemini key is not in this Worker:
   requests go through the `GEMINI` service binding to the private `gemini-gateway` Worker, which holds the shared keys.
-  Refuses text over 2,000 characters, and more than 20 requests a minute per IP (the `GEMINI_LIMITER` binding
+  Refuses text over 2,000 characters (Edge's `/api/tts` over 5,000), and more than 20 requests a minute per IP (the `GEMINI_LIMITER` binding
   in `wrangler.jsonc`); the app then uses Edge.
 - `GET /api/voices`: list available Edge voices
 - `POST /api/tts` with `{"text": "...", "voice": "ar-SA-HamedNeural"}`: Edge, returns `audio/mpeg`
@@ -59,7 +59,11 @@ curl "https://api.telegram.org/bot$TOKEN/setWebhook" \
 npm install
 npm run dev        # Vite dev server; the Worker runs in workerd via @cloudflare/vite-plugin
                    # Gemini calls use the deployed gemini-gateway (needs `npx wrangler login`)
+npm test           # unit tests (Vitest, plain Node, no network): text cleaning, audio joining, routes, bot webhook
+npm run typecheck  # app and Worker
 ```
+
+CI (`.github/workflows/ci.yml`) runs the type check, tests and a build on every pull request.
 
 ## Deploy
 
