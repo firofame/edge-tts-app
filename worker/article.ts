@@ -19,7 +19,7 @@ export function articleUrl(text: string): string | null {
   return url;
 }
 
-function parse(body: string): { title: string; markdown: string } {
+export function parse(body: string): { title: string; markdown: string } {
   const at = body.indexOf(CONTENT_MARKER);
   if (at === -1) return { title: "", markdown: body };
   const title = /^Title: (.*)$/m.exec(body.slice(0, at))?.[1]?.trim() ?? "";
@@ -27,7 +27,7 @@ function parse(body: string): { title: string; markdown: string } {
 }
 
 // Markdown to plain prose suitable for speech.
-function stripMarkdown(text: string): string {
+export function stripMarkdown(text: string): string {
   return text
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ") // images
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1") // links keep their text
@@ -38,13 +38,13 @@ function stripMarkdown(text: string): string {
     .replace(/^[ \t]*>[ \t]?/gm, "") // blockquotes
     .replace(/^[ \t]*[-*+][ \t]+/gm, "") // list bullets
     .replace(/[ \t]+/g, " ")
-    .replace(/^[ \t]+$/gm, "")
+    .replace(/^[ \t]+|[ \t]+$/gm, "") // spaces at line ends, e.g. left by removed marks
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
 
 // Cut to MAX_ARTICLE_CHARS, ending on a sentence boundary when one is nearby.
-function truncate(text: string): string {
+export function truncate(text: string): string {
   const window = text.slice(0, MAX_ARTICLE_CHARS);
   let cut = -1;
   for (const m of window.matchAll(SENTENCE_END)) cut = m.index + 1;

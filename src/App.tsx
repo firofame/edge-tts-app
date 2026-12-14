@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { LANGUAGES, chunk, cleanText, splitByLanguage, type Lang } from "../shared/segment";
+import { errorText, friendlyFailure, joinWav, post, runAll } from "./audio";
 
 type Voice = { ShortName: string; FriendlyName: string; Locale: string; Gender: string };
 
@@ -9,7 +10,6 @@ const DEFAULT_VOICES: Record<Lang, string> = {
   "en-US": "en-US-AvaMultilingualNeural",
 };
 const VOICE_BY_LOCALE_KEY = "edge-tts:voice-by-locale";
-const CONCURRENCY = 3;
 // Gemini reads mixed Arabic/Malayalam in one voice, so it gets whole paragraphs, not per-language runs.
 const GEMINI_MAX_CHARS = 1500;
 
@@ -29,52 +29,6 @@ function takeSharedText(): string {
   return shared;
 }
 
-async function post(path: string, body: object): Promise<Blob> {
-  const res = await fetch(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) {
-    const body = await res.json().catch(() => null);
-    throw new Error(body?.error?.message ?? `HTTP ${res.status}`);
-  }
-  return res.blob();
-}
-
-// Runs fn over every item, a few at a time, keeping results in order.
-// Rejects on the first failure, and no new items are started after it.
-async function runAll<T>(items: T[], fn: (item: T, i: number) => Promise<Blob>, onDone: () => void): Promise<Blob[]> {
-  const out: Blob[] = new Array(items.length);
-  let next = 0;
-  let failed = false;
-  const worker = async () => {
-    while (!failed && next < items.length) {
-      const i = next++;
-      try {
-        out[i] = await fn(items[i], i);
-      } catch (e) {
-        failed = true;
-        throw e;
-      }
-      onDone();
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, items.length) }, worker));
-  return out;
-}
-
-// Gemini parts are 16-bit mono WAVs with the same 44-byte header; join their samples under one header.
-async function joinWav(parts: Blob[]): Promise<Blob> {
-  if (parts.length === 1) return parts[0];
-  const buffers = await Promise.all(parts.map((p) => p.arrayBuffer()));
-  const header = new DataView(buffers[0].slice(0, 44));
-  const size = buffers.reduce((n, b) => n + b.byteLength - 44, 0);
-  header.setUint32(4, 36 + size, true);
-  header.setUint32(40, size, true);
-  return new Blob([header.buffer, ...buffers.map((b) => b.slice(44))], { type: "audio/wav" });
-}
-
 type Status = "idle" | "loading" | "playing";
 
 export default function App() {
@@ -85,6 +39,7 @@ export default function App() {
   const [status, setStatus] = useState<Status>("idle");
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [error, setError] = useState<{ friendly: string; detail?: string } | null>(null);
+  const [voicesError, setVoicesError] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
 
@@ -94,9 +49,8 @@ export default function App() {
       .then((d: { voices: Voice[] }) =>
         setVoices(d.voices.filter((v) => v.Locale in LANGUAGES).sort((a, b) => a.ShortName.localeCompare(b.ShortName)))
       )
-      .catch((e) =>
-        setError({ friendly: "Couldn't connect. Please check the internet connection.", detail: String(e.message ?? e) })
-      );
+      // Only the backup voice picker needs this list; reading still works with the default voices.
+      .catch((e) => setVoicesError(errorText(e)));
   }, []);
 
   useEffect(() => () => {
@@ -169,7 +123,7 @@ export default function App() {
           segments,
           (seg, i) =>
             post("/api/tts", { text: seg.text, voice: voiceFor(seg.lang) }).catch((e) => {
-              throw new Error(`part ${i + 1} (${LANGUAGES[seg.lang]}): ${e instanceof Error ? e.message : e}`);
+              throw new Error(`part ${i + 1} (${LANGUAGES[seg.lang]}): ${errorText(e)}`, { cause: e });
             }),
           () => setProgress({ done: ++done, total: segments.length })
         );
@@ -178,8 +132,8 @@ export default function App() {
       } catch (e) {
         setStatus("idle");
         setError({
-          friendly: "Couldn't read it. Please try again.",
-          detail: `Gemini: ${geminiError instanceof Error ? geminiError.message : geminiError}; Edge: ${e instanceof Error ? e.message : e}`,
+          friendly: friendlyFailure(e, navigator.onLine),
+          detail: `Gemini: ${errorText(geminiError)}; Edge: ${errorText(e)}`,
         });
         return null;
       }
@@ -205,8 +159,11 @@ export default function App() {
     try {
       await el.play();
       setStatus("playing");
-    } catch {
+    } catch (e) {
+      // Some phones block playback that starts long after the tap; the audio is ready, so one more tap plays it.
       setStatus("idle");
+      if (!(e instanceof DOMException && e.name === "AbortError"))
+        setError({ friendly: "The audio is ready. Tap ▶ Listen to play it.", detail: errorText(e) });
     }
   }
 
@@ -288,10 +245,10 @@ export default function App() {
 
       <div className="actions">
         <button className="secondary" onClick={paste}>
-          📋 Paste
+          <span aria-hidden="true">📋</span> Paste
         </button>
         <button className="secondary" onClick={clear} disabled={!text}>
-          ✖ Clear
+          <span aria-hidden="true">✖</span> Clear
         </button>
       </div>
 
@@ -302,19 +259,36 @@ export default function App() {
         value={text}
         onChange={(e) => setText(e.target.value)}
         placeholder="Paste the WhatsApp message here…"
+        aria-label="Text to read aloud"
       />
 
-      <button className="primary" onClick={listen} disabled={!hasText || loading}>
-        {loading
-          ? `⏳ Preparing… ${progress.total > 1 ? `${progress.done}/${progress.total}` : ""}`
-          : status === "playing"
-            ? "⏹ Stop"
-            : "▶ Listen"}
+      {text && !hasText && (
+        <small className="note" role="status">
+          Nothing to read: links, emoji and symbols are skipped.
+        </small>
+      )}
+
+      <button className="primary" onClick={listen} disabled={!hasText || loading} aria-busy={loading}>
+        <span aria-live="polite">
+          {loading ? (
+            <>
+              <span aria-hidden="true">⏳</span> Preparing…{progress.total > 1 && ` ${progress.done}/${progress.total}`}
+            </>
+          ) : status === "playing" ? (
+            <>
+              <span aria-hidden="true">⏹</span> Stop
+            </>
+          ) : (
+            <>
+              <span aria-hidden="true">▶</span> Listen
+            </>
+          )}
+        </span>
       </button>
 
       {ready && !loading && (
         <button className="secondary wide" onClick={share}>
-          📤 Send audio
+          <span aria-hidden="true">📤</span> Send audio
         </button>
       )}
 
@@ -337,7 +311,14 @@ export default function App() {
       {ready && audio?.backup && !loading && <small className="note">Read with the backup voice.</small>}
 
       <details>
-        <summary>⚙ Change backup voice</summary>
+        <summary>
+          <span aria-hidden="true">⚙</span> Change backup voice
+        </summary>
+        {voicesError && (
+          <p className="note">
+            Couldn't load the voice list, so the default voices are used. <small>({voicesError})</small>
+          </p>
+        )}
         {langs.map((lang) => (
           <label key={lang}>
             {LANGUAGES[lang]}

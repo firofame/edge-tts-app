@@ -25,7 +25,7 @@ function fromBase64(b64: string): Uint8Array {
 }
 
 // Gemini sends a complete WAV, or raw PCM with the rate in the MIME type. Returns the samples and their rate.
-function samples(bytes: Uint8Array, mimeType: string): { pcm: Uint8Array; rate: number | null } {
+export function samples(bytes: Uint8Array, mimeType: string): { pcm: Uint8Array; rate: number | null } {
   const ascii = (at: number) => String.fromCharCode(...bytes.subarray(at, at + 4));
   if (bytes.length < 12 || ascii(0) !== "RIFF" || ascii(8) !== "WAVE") {
     const m = /rate=(\d+)/.exec(mimeType);

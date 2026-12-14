@@ -6,11 +6,15 @@ import * as bot from "./bot";
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const error = (status: number, msg: string) => Response.json({ error: { message: msg } }, { status });
 
+// The app sends at most 1,000 characters per Edge request; refuse anything much bigger.
+const EDGE_MAX_CHARS = 5000;
+
 async function tts(request: Request) {
   const body = (await request.json().catch(() => null)) as { text?: unknown; voice?: unknown } | null;
   const text = typeof body?.text === "string" ? body.text.trim() : "";
   const voice = typeof body?.voice === "string" && body.voice.trim() ? body.voice.trim() : DEFAULT_VOICE;
   if (!text) return error(400, "text is required");
+  if (text.length > EDGE_MAX_CHARS) return error(413, `text is longer than ${EDGE_MAX_CHARS} characters`);
   try {
     return new Response(await synthesize(text, voice), { headers: { "Content-Type": "audio/mpeg" } });
   } catch (e) {
@@ -63,6 +67,8 @@ async function ttsHealth(url: URL, env: Env) {
   }
 }
 
+const ROUTES = new Set(["/api/tts", "/api/tts/gemini", "/api/voices", "/api/health", "/api/health/tts", "/api/telegram"]);
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -81,7 +87,7 @@ export default {
       case "POST /api/telegram":
         return bot.webhook(request, env);
       default:
-        return error(404, "not found");
+        return ROUTES.has(pathname) ? error(405, "method not allowed") : error(404, "not found");
     }
   },
   queue: bot.consume,
