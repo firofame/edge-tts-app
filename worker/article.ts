@@ -41,13 +41,27 @@ function truncate(text: string): string {
   return (cut > MAX_ARTICLE_CHARS / 2 ? window.slice(0, cut) : window).trimEnd();
 }
 
+// Less than this is usually a bot-check page or just the headline, not the article.
+const MIN_ARTICLE_CHARS = 300;
+
 export async function extract(url: string, apiKey?: string): Promise<{ title: string; content: string; truncated: boolean }> {
+  let article = await read(url, apiKey, false);
+  if (article.content.length < MIN_ARTICLE_CHARS) {
+    // Retry past Jina's cache with a full browser, which gets through bot checks such as Cloudflare's.
+    console.warn("short article, retrying with browser", url, article.content.length);
+    article = await read(url, apiKey, true).catch(() => article);
+  }
+  if (article.content.length < MIN_ARTICLE_CHARS)
+    throw new ArticleError("Could only read the title of this page. The site may be blocking the reader; please try again later.");
+  return article;
+}
+
+async function read(url: string, apiKey: string | undefined, browser: boolean) {
+  const headers: Record<string, string> = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
+  if (browser) Object.assign(headers, { "X-No-Cache": "true", "X-Engine": "browser" });
   let res: Response;
   try {
-    res = await fetch(READER_URL + url, {
-      headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
-      signal: AbortSignal.timeout(60_000),
-    });
+    res = await fetch(READER_URL + url, { headers, signal: AbortSignal.timeout(60_000) });
   } catch {
     throw new ArticleError("Could not reach the article service. Please try again later.");
   }
