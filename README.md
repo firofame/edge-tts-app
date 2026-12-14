@@ -36,8 +36,8 @@ The same Worker runs [@MalayalamTTS_bot](https://t.me/MalayalamTTS_bot), a priva
 - Text (up to 4,000 characters) is read by Gemini and arrives as an audio file (WAV). If Gemini fails, Edge voices read
   it and it arrives as a voice note (MP3). WAV is sent as is because converting it to MP3 needs more CPU than the free
   Workers plan allows. If a run dies anyway (for example on the CPU limit), the queue retries it once with Edge only.
-- Article links are fetched through Jina Reader (up to 40,000 characters) and always read by Edge, since Gemini's WAV
-  for a long article would be far too big.
+- Article links are fetched through Jina Reader (up to 40,000 characters). Gemini reads them first, with Edge as
+  the fallback; articles over 12,000 characters go straight to Edge, since Gemini's WAV would pass Telegram's 50 MB limit.
 - At most 2 requests a minute per chat (`CHAT_LIMITER`).
 
 Setup (once):

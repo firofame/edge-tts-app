@@ -102,10 +102,9 @@ export async function handle(job: Job, env: Env, firstTry: boolean): Promise<voi
       await status("🎙️ Generating audio...");
     }
     await tg.sendChatAction(job.chatId, "record_voice").catch(() => {});
-    // Articles are too long for Gemini on the free plan (its WAV for 40,000 characters is over 100 MB), so Edge reads them.
-    const speech = await speak(text, { gemini: env.GEMINI, useGemini: firstTry && !url });
+    const speech = await speak(text, { gemini: env.GEMINI, useGemini: firstTry });
     await tg.sendAudio(job.chatId, speech.audio, job.messageId);
-    await status((speech.engine === "gemini" || url ? "✅ Done!" : "✅ Done (read with the backup voice).") + note);
+    await status((speech.engine === "gemini" ? "✅ Done!" : "✅ Done (read with the backup voice).") + note);
   } catch (e) {
     console.error("bot job failed", e);
     const friendly = e instanceof ArticleError ? e.message : `Couldn't read it: ${message(e)}`;
