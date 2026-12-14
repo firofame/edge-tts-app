@@ -1,6 +1,6 @@
 // Telegram bot: reads text and blog posts aloud. The webhook only checks and queues the update;
 // the queue consumer does the slow work (article fetch, speech, upload) with no request waiting on it.
-import { ArticleError, MAX_ARTICLE_CHARS, extract, isUrl } from "./article";
+import { ArticleError, MAX_ARTICLE_CHARS, extract, articleUrl } from "./article";
 import { speak } from "./speech";
 import { Telegram, type Message, type Update } from "./telegram";
 
@@ -76,12 +76,12 @@ export async function handle(job: Job, env: Env, firstTry: boolean): Promise<voi
 
   let url: string | null = null;
   if (command === "/url") {
-    if (!isUrl(args)) return void (await reply("<b>Usage:</b> <code>/url https://example.com/post</code>"));
-    url = args.trim();
+    url = articleUrl(args);
+    if (!url) return void (await reply("<b>Usage:</b> <code>/url https://example.com/post</code>"));
   } else if (command === null || command === "/tts") {
     if (!args) return void (await reply("<b>Usage:</b> <code>/tts text to read</code>"));
-    if (isUrl(args)) url = args.trim();
-    else if (args.length > MAX_TEXT_CHARS)
+    url = articleUrl(args);
+    if (!url && args.length > MAX_TEXT_CHARS)
       return void (await reply(`<b>⚠️ Text too long.</b> Maximum ${MAX_TEXT_CHARS.toLocaleString("en")} characters.`));
   } else {
     return void (await reply("<b>Unknown command.</b> Try /start"));
@@ -102,10 +102,9 @@ export async function handle(job: Job, env: Env, firstTry: boolean): Promise<voi
       await status("🎙️ Generating audio...");
     }
     await tg.sendChatAction(job.chatId, "record_voice").catch(() => {});
-    // Articles are too long for Gemini on the free plan (its WAV for 40,000 characters is over 100 MB), so Edge reads them.
-    const speech = await speak(text, { gemini: env.GEMINI, useGemini: firstTry && !url });
+    const speech = await speak(text, { gemini: env.GEMINI, useGemini: firstTry });
     await tg.sendAudio(job.chatId, speech.audio, job.messageId);
-    await status((speech.engine === "gemini" || url ? "✅ Done!" : "✅ Done (read with the backup voice).") + note);
+    await status((speech.engine === "gemini" ? "✅ Done!" : "✅ Done (read with the backup voice).") + note);
   } catch (e) {
     console.error("bot job failed", e);
     const friendly = e instanceof ArticleError ? e.message : `Couldn't read it: ${message(e)}`;

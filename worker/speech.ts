@@ -11,6 +11,9 @@ export const EDGE_VOICES: Record<Lang, string> = {
 };
 
 const GEMINI_PART_CHARS = 1500;
+// Gemini's WAV runs about 0.75 MB a second (~15 characters). Telegram bots may send up to 50 MB,
+// so longer text (long articles) goes straight to Edge's much smaller MP3.
+const GEMINI_MAX_CHARS = 12_000;
 // Bigger than the app's Edge parts: a free-plan Worker may make only 50 outbound requests per run.
 const EDGE_PART_CHARS = 3000;
 
@@ -23,7 +26,7 @@ export async function speak(text: string, opts: { gemini?: Fetcher; useGemini: b
   if (!clean) throw new Error("Nothing to read after removing links, emoji and symbols.");
 
   let geminiError: string | undefined;
-  if (opts.useGemini && opts.gemini) {
+  if (opts.useGemini && opts.gemini && clean.length <= GEMINI_MAX_CHARS) {
     try {
       const parts = await Promise.all(chunk(clean, GEMINI_PART_CHARS).map((t) => gemini.synthesizePcm(t, opts.gemini!)));
       return { audio: gemini.wav(parts.flatMap((p) => p.pcm), parts[0].rate), engine: "gemini" };

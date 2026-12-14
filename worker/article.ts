@@ -6,8 +6,18 @@ const SENTENCE_END = /[.!?।]\s|\n/g;
 
 export class ArticleError extends Error {}
 
-// A whole message that is nothing but a URL is treated as an article request.
-export const isUrl = (text: string) => /^https?:\/\/\S+$/.test(text.trim());
+// A message with one link and at most a short caption (e.g. a shared "Title\nURL") is an article request.
+// Longer text that merely contains a link is read as text.
+const MAX_CAPTION_CHARS = 300;
+export function articleUrl(text: string): string | null {
+  const urls = text.match(/https?:\/\/\S+/g);
+  if (urls?.length !== 1) return null;
+  if (text.replace(urls[0], "").trim().length > MAX_CAPTION_CHARS) return null;
+  // Sentence punctuation after a link ("see https://x.com/post.") is not part of it; ")" only when unbalanced.
+  let url = urls[0].replace(/[.,;:!?'"]+$/, "");
+  if (url.endsWith(")") && !url.includes("(")) url = url.slice(0, -1).replace(/[.,;:!?'"]+$/, "");
+  return url;
+}
 
 function parse(body: string): { title: string; markdown: string } {
   const at = body.indexOf(CONTENT_MARKER);
@@ -41,13 +51,30 @@ function truncate(text: string): string {
   return (cut > MAX_ARTICLE_CHARS / 2 ? window.slice(0, cut) : window).trimEnd();
 }
 
+// Less than this is often a bot-check page or just the headline, not the article.
+const MIN_ARTICLE_CHARS = 300;
+
 export async function extract(url: string, apiKey?: string): Promise<{ title: string; content: string; truncated: boolean }> {
-  let res: Response;
+  const article = await read(url, apiKey, false);
+  if (article.content.length >= MIN_ARTICLE_CHARS) return article;
+  // Retry past Jina's cache with a full browser, which gets through bot checks such as Cloudflare's.
+  // Keep the longer result, so a genuinely short article is still read.
+  console.warn("short article, retrying with browser", new URL(url).host, article.content.length);
+  const retry = await read(url, apiKey, true).catch(() => article);
+  return retry.content.length > article.content.length ? retry : article;
+}
+
+async function read(url: string, apiKey: string | undefined, browser: boolean) {
+  const headers: Record<string, string> = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
+  if (browser) Object.assign(headers, { "X-No-Cache": "true", "X-Engine": "browser" });
+  let res!: Response;
   try {
-    res = await fetch(READER_URL + url, {
-      headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
-      signal: AbortSignal.timeout(60_000),
-    });
+    // Without a key Jina limits by IP, which Workers share, so a 429 often clears within seconds.
+    for (const wait of [3, 10, 20, 0]) {
+      res = await fetch(READER_URL + url, { headers, signal: AbortSignal.timeout(60_000) });
+      if (res.status !== 429 || !wait) break;
+      await new Promise((r) => setTimeout(r, wait * 1000));
+    }
   } catch {
     throw new ArticleError("Could not reach the article service. Please try again later.");
   }
