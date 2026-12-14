@@ -63,9 +63,14 @@ export async function extract(url: string, apiKey?: string): Promise<{ title: st
 async function read(url: string, apiKey: string | undefined, browser: boolean) {
   const headers: Record<string, string> = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
   if (browser) Object.assign(headers, { "X-No-Cache": "true", "X-Engine": "browser" });
-  let res: Response;
+  let res!: Response;
   try {
-    res = await fetch(READER_URL + url, { headers, signal: AbortSignal.timeout(60_000) });
+    // Without a key Jina limits by IP, which Workers share, so a 429 often clears within seconds.
+    for (const wait of [3, 10, 20, 0]) {
+      res = await fetch(READER_URL + url, { headers, signal: AbortSignal.timeout(60_000) });
+      if (res.status !== 429 || !wait) break;
+      await new Promise((r) => setTimeout(r, wait * 1000));
+    }
   } catch {
     throw new ArticleError("Could not reach the article service. Please try again later.");
   }
