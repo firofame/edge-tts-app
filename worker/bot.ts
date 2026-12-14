@@ -20,7 +20,8 @@ function sameSecret(a: string, b: string): boolean {
 
 function allowed(env: Env, chatId: number): boolean {
   const list = env.ALLOWED_CHAT_IDS?.split(",").map((s) => s.trim()).filter(Boolean) ?? [];
-  return !list.length || list.includes(String(chatId));
+  // Deny by default: with no list configured, nobody can use the bot.
+  return list.includes(String(chatId));
 }
 
 // POST /api/telegram. Telegram retries anything that isn't a 2xx, so bad input still gets 200 once authenticated.

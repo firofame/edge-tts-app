@@ -11,6 +11,8 @@
   // Caps Gemini requests per visitor IP, since /api/tts/gemini spends the Gemini key's quota.
   "ratelimits": [
     { "name": "GEMINI_LIMITER", "namespace_id": "4207", "simple": { "limit": 20, "period": 60 } },
+    // Edge TTS (/api/tts): the app splits long text into ~1,000-character requests.
+    { "name": "EDGE_LIMITER", "namespace_id": "4209", "simple": { "limit": 60, "period": 60 } },
     // Telegram bot: at most 2 speech requests a minute per chat.
     { "name": "CHAT_LIMITER", "namespace_id": "4208", "simple": { "limit": 2, "period": 60 } }
   ],
