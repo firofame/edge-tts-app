@@ -82,3 +82,4 @@ Use build command `npm run build` and deploy command `npx wrangler deploy`. Each
 - This uses Microsoft's unofficial Edge Read Aloud endpoint, which can change without notice. If synthesis
   starts failing, check upstream for fixes (e.g. to `worker/sec-ms-gec.ts`).
 
+
