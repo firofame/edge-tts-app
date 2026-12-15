@@ -12,7 +12,11 @@ const HEADERS = {
   "User-Agent": `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${EDGE_MAJOR}.0.0.0 Safari/537.36 Edg/${EDGE_MAJOR}.0.0.0`,
   "Accept-Language": "en-US,en;q=0.9",
 };
+// Edge streams audio at roughly real time (3,000 characters took 30 s to 3 min), so the timeout is on
+// silence, not the whole request: it restarts whenever a frame arrives.
 const TIMEOUT_MS = 20_000;
+// Still cap the whole part, so a service that keeps trickling data can't hold a bot job (15 min) forever.
+const MAX_MS = 5 * 60_000;
 
 export type Voice = { ShortName: string; FriendlyName: string; Locale: string; Gender: string };
 
@@ -36,7 +40,7 @@ export async function listVoices(): Promise<Voice[]> {
   return res.json();
 }
 
-// Returns the whole MP3. Throws if the service sends no audio or takes too long.
+// Returns the whole MP3. Throws if the service sends no audio or goes quiet for too long.
 export async function synthesize(text: string, voice: string): Promise<Blob> {
   const res = await fetch(`${BASE}/edge/v1?TrustedClientToken=${TOKEN}&${auth()}&ConnectionId=${randomId()}`, {
     headers: {
@@ -60,6 +64,7 @@ export async function synthesize(text: string, voice: string): Promise<Blob> {
       if (done) return;
       done = true;
       clearTimeout(timer);
+      clearTimeout(cap);
       try {
         ws.close();
       } catch {
@@ -68,9 +73,14 @@ export async function synthesize(text: string, voice: string): Promise<Blob> {
       if (error) reject(error);
       else resolve(frames);
     };
-    const timer = setTimeout(() => finish(new Error(`timed out after ${TIMEOUT_MS} ms`)), TIMEOUT_MS);
+    const timeout = () => setTimeout(() => finish(new Error(`no data for ${TIMEOUT_MS} ms`)), TIMEOUT_MS);
+    let timer = timeout();
+    const cap = setTimeout(() => finish(new Error(`took longer than ${MAX_MS} ms`)), MAX_MS);
 
     ws.addEventListener("message", ({ data }) => {
+      if (done) return;
+      clearTimeout(timer);
+      timer = timeout();
       if (typeof data !== "string") frames.push(data);
       else if (data.includes("Path:turn.end")) finish();
     });
