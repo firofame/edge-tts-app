@@ -55,4 +55,39 @@ describe("edge synthesize", () => {
     ws.emit("close");
     await expect(result).rejects.toThrow(/closed before/);
   });
+
+  // Edge sends audio at a few times real time: a long part streams for longer than the timeout.
+  it("keeps waiting while audio is still arriving", async () => {
+    vi.useFakeTimers();
+    try {
+      const ws = fakeSocket();
+      mockUpgrade(ws);
+      const result = synthesize("long text", "en-US-AriaNeural");
+      await vi.waitFor(() => expect(ws.send).toHaveBeenCalledTimes(2));
+      for (let i = 0; i < 6; i++) {
+        await vi.advanceTimersByTimeAsync(10_000);
+        ws.emit("message", audioFrame([i]));
+      }
+      ws.emit("message", "Path:turn.end\r\n\r\n");
+      expect((await result).size).toBe(6);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("times out when the service goes quiet", async () => {
+    vi.useFakeTimers();
+    try {
+      const ws = fakeSocket();
+      mockUpgrade(ws);
+      const result = synthesize("hi", "en-US-AriaNeural");
+      const failed = expect(result).rejects.toThrow(/no data/);
+      await vi.waitFor(() => expect(ws.send).toHaveBeenCalledTimes(2));
+      ws.emit("message", audioFrame([1]));
+      await vi.advanceTimersByTimeAsync(20_001);
+      await failed;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
