@@ -55,7 +55,10 @@ export async function synthesize(text: string, voice: string): Promise<Blob> {
   // Binary frames may arrive as ArrayBuffer or Blob; keep them in order and decode at the end.
   const frames = await new Promise<(ArrayBuffer | Blob)[]>((resolve, reject) => {
     const frames: (ArrayBuffer | Blob)[] = [];
+    let done = false;
     const finish = (error?: Error) => {
+      if (done) return;
+      done = true;
       clearTimeout(timer);
       try {
         ws.close();
@@ -71,7 +74,8 @@ export async function synthesize(text: string, voice: string): Promise<Blob> {
       if (typeof data !== "string") frames.push(data);
       else if (data.includes("Path:turn.end")) finish();
     });
-    ws.addEventListener("close", () => finish());
+    // A close before turn.end means the audio is cut short: fail rather than return part of it.
+    ws.addEventListener("close", () => finish(new Error("WebSocket closed before the audio was complete")));
     ws.addEventListener("error", () => finish(new Error("WebSocket error")));
 
     ws.send(

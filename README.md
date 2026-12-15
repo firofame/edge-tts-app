@@ -46,7 +46,7 @@ Setup (once):
 npx wrangler queues create tts-telegram
 npx wrangler secret put TELEGRAM_BOT_TOKEN        # from @BotFather
 npx wrangler secret put TELEGRAM_WEBHOOK_SECRET   # any random string, e.g. openssl rand -hex 32
-npx wrangler secret put ALLOWED_CHAT_IDS          # optional: comma-separated chat ids; unset = anyone
+npx wrangler secret put ALLOWED_CHAT_IDS          # required: comma-separated chat ids; unset = nobody
 npx wrangler secret put JINA_API_KEY              # optional: higher Jina Reader limits
 curl "https://api.telegram.org/bot$TOKEN/setWebhook" \
   -d url=https://tts.firofame.workers.dev/api/telegram -d secret_token=$SECRET \

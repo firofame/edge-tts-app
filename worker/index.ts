@@ -9,7 +9,11 @@ const error = (status: number, msg: string) => Response.json({ error: { message:
 // The app sends at most 1,000 characters per Edge request; refuse anything much bigger.
 const EDGE_MAX_CHARS = 5000;
 
-async function tts(request: Request) {
+const limited = async (limiter: RateLimit, request: Request) =>
+  !(await limiter.limit({ key: request.headers.get("CF-Connecting-IP") ?? "unknown" })).success;
+
+async function tts(request: Request, env: Env) {
+  if (await limited(env.EDGE_LIMITER, request)) return error(429, "too many requests");
   const body = (await request.json().catch(() => null)) as { text?: unknown; voice?: unknown } | null;
   const text = typeof body?.text === "string" ? body.text.trim() : "";
   const voice = typeof body?.voice === "string" && body.voice.trim() ? body.voice.trim() : DEFAULT_VOICE;
@@ -28,8 +32,7 @@ const GEMINI_MAX_CHARS = 2000;
 
 // Main voice. The app falls back to Edge (/api/tts) when this fails, including when it is refused here.
 async function geminiTts(request: Request, env: Env) {
-  const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
-  if (!(await env.GEMINI_LIMITER.limit({ key: ip })).success) return error(429, "too many requests");
+  if (await limited(env.GEMINI_LIMITER, request)) return error(429, "too many requests");
   const body = (await request.json().catch(() => null)) as { text?: unknown } | null;
   const text = typeof body?.text === "string" ? body.text.trim() : "";
   if (!text) return error(400, "text is required");
@@ -52,12 +55,17 @@ async function voices() {
 }
 
 // Runs a real synthesis; point uptime checks here. ?engine=gemini checks the Gemini voice.
-async function ttsHealth(url: URL, env: Env) {
+// Both engines share the per-IP limits of their TTS routes, since each check spends real synthesis.
+async function ttsHealth(request: Request, url: URL, env: Env) {
   const started = Date.now();
   const headers = { "Cache-Control": "no-store" };
+  const isGemini = url.searchParams.get("engine") === "gemini";
+  if (await limited(isGemini ? env.GEMINI_LIMITER : env.EDGE_LIMITER, request)) {
+    return Response.json({ ok: false, error: "too many requests" }, { status: 429, headers });
+  }
   try {
     const audio =
-      url.searchParams.get("engine") === "gemini"
+      isGemini
         ? await gemini.synthesize("health check", env.GEMINI)
         : await synthesize("health check", DEFAULT_VOICE);
     return Response.json({ ok: true, bytes: audio.size, durationMs: Date.now() - started }, { headers });
@@ -75,7 +83,7 @@ export default {
     const { pathname } = url;
     switch (`${request.method} ${pathname}`) {
       case "POST /api/tts":
-        return tts(request);
+        return tts(request, env);
       case "POST /api/tts/gemini":
         return geminiTts(request, env);
       case "GET /api/voices":
@@ -83,7 +91,7 @@ export default {
       case "GET /api/health":
         return Response.json({ ok: true });
       case "GET /api/health/tts":
-        return ttsHealth(url, env);
+        return ttsHealth(request, url, env);
       case "POST /api/telegram":
         return bot.webhook(request, env);
       default:

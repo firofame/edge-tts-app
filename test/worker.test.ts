@@ -12,6 +12,7 @@ function makeEnv(overrides: Partial<Env> = {}) {
   const env = {
     GEMINI: { fetch: vi.fn(async () => Response.json({ error: { message: "should not be called" } }, { status: 500 })) },
     GEMINI_LIMITER: { limit: async () => ({ success: true }) },
+    EDGE_LIMITER: { limit: async () => ({ success: true }) },
     CHAT_LIMITER: { limit: async () => ({ success: true }) },
     BOT_QUEUE: { send },
     ...overrides,
@@ -56,6 +57,18 @@ describe("routes", () => {
     expect((await call(env, "POST", "/api/tts/gemini", { text: "a".repeat(2001) })).status).toBe(413);
     const limited = makeEnv({ GEMINI_LIMITER: { limit: async () => ({ success: false }) } as unknown as RateLimit });
     expect((await call(limited.env, "POST", "/api/tts/gemini", { text: "hi" })).status).toBe(429);
+  });
+
+  it("rate-limits Edge requests", async () => {
+    const limited = makeEnv({ EDGE_LIMITER: { limit: async () => ({ success: false }) } as unknown as RateLimit });
+    expect((await call(limited.env, "POST", "/api/tts", { text: "hi" })).status).toBe(429);
+  });
+
+  it("rate-limits the Gemini health check before synthesizing", async () => {
+    const limited = makeEnv({ GEMINI_LIMITER: { limit: async () => ({ success: false }) } as unknown as RateLimit });
+    const res = await call(limited.env, "GET", "/api/health/tts?engine=gemini");
+    expect(res.status).toBe(429);
+    expect((limited.env.GEMINI as unknown as { fetch: ReturnType<typeof vi.fn> }).fetch).not.toHaveBeenCalled();
   });
 
   it("passes Gemini audio through as WAV, and errors as 502", async () => {
@@ -105,6 +118,15 @@ describe("telegram webhook", () => {
     const res = await hook(env, update("hi", 99));
     expect(await res.json()).toMatchObject({ method: "sendMessage", chat_id: 99 });
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("refuses everyone when no chats are allowed", async () => {
+    for (const ALLOWED_CHAT_IDS of [undefined, "", " , "]) {
+      const { env, send } = bot({ ALLOWED_CHAT_IDS });
+      const res = await hook(env, update("hi", 42));
+      expect(await res.json()).toMatchObject({ method: "sendMessage", chat_id: 42 });
+      expect(send).not.toHaveBeenCalled();
+    }
   });
 
   it("acknowledges updates it can't use, so Telegram doesn't retry", async () => {
