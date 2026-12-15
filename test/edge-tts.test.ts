@@ -90,4 +90,23 @@ describe("edge synthesize", () => {
       vi.useRealTimers();
     }
   });
+
+  it("gives up on a part that never finishes, even while data keeps arriving", async () => {
+    vi.useFakeTimers();
+    try {
+      const ws = fakeSocket();
+      mockUpgrade(ws);
+      const result = synthesize("hi", "en-US-AriaNeural");
+      const failed = expect(result).rejects.toThrow(/took longer/);
+      await vi.waitFor(() => expect(ws.send).toHaveBeenCalledTimes(2));
+      for (let i = 0; i < 31; i++) {
+        ws.emit("message", audioFrame([i]));
+        await vi.advanceTimersByTimeAsync(10_000);
+      }
+      await failed;
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
