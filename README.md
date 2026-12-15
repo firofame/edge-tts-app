@@ -81,3 +81,5 @@ Use build command `npm run build` and deploy command `npx wrangler deploy`. Each
   route is rate-limited per IP, but a per-key quota or budget alert in Google AI Studio is still a good backstop.
 - This uses Microsoft's unofficial Edge Read Aloud endpoint, which can change without notice. If synthesis
   starts failing, check upstream for fixes (e.g. to `worker/sec-ms-gec.ts`).
+
+
