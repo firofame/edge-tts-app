@@ -2,7 +2,7 @@
 
 A minimal text-to-speech web app on Cloudflare Workers: a Vite + React frontend served as static assets, plus a Worker API.
 
-The main voice is Gemini (`gemini-3.8-flash-lite-tts`, voice Arlo), which reads mixed Arabic and Malayalam in one voice.
+The main voice is Gemini (`gemini-3.8-flash-tts`, voice Arlo), which reads mixed Arabic and Malayalam in one voice.
 If Gemini fails for any part of a message, the whole message is read with Microsoft Edge TTS voices instead
 (one voice per language), and the app shows "Read with the backup voice". Before speaking, links, emoji and symbols
 such as `* _ ~ / # |` and `✍️` are removed (`cleanText` in `src/segment.ts`).
