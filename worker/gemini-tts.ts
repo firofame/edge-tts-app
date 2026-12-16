@@ -1,5 +1,5 @@
 // Gemini text-to-speech. One voice reads Arabic, Malayalam and English in the same request.
-export const GEMINI_MODEL = "gemini-3.8-flash-lite-tts";
+export const GEMINI_MODEL = "gemini-3.8-flash-tts";
 export const GEMINI_VOICE = "Arlo";
 
 // Requests go through the gemini-gateway service binding, which adds the API key.
