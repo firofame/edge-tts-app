@@ -1,3 +1,5 @@
+import { readSite } from "./sites";
+
 // Readable article text from a URL, via the Jina Reader service (strips navigation, headers and footers).
 const READER_URL = "https://r.jina.ai/";
 export const MAX_ARTICLE_CHARS = 40_000;
@@ -55,6 +57,11 @@ export function truncate(text: string): string {
 const MIN_ARTICLE_CHARS = 300;
 
 export async function extract(url: string, apiKey?: string): Promise<{ title: string; content: string; truncated: boolean }> {
+  const site = await readSite(url);
+  if (site) {
+    const content = stripMarkdown(site.markdown);
+    if (content.length >= MIN_ARTICLE_CHARS) return finish(site.title, content);
+  }
   const article = await read(url, apiKey, false);
   if (article.content.length >= MIN_ARTICLE_CHARS) return article;
   // Retry past Jina's cache with a full browser, which gets through bot checks such as Cloudflare's.
@@ -86,6 +93,10 @@ async function read(url: string, apiKey: string | undefined, browser: boolean) {
   const { title, markdown } = parse(body);
   const content = stripMarkdown(markdown);
   if (!content) throw new ArticleError("No readable article text found on this page.");
+  return finish(title, content);
+}
+
+function finish(title: string, content: string) {
   const truncated = content.length > MAX_ARTICLE_CHARS;
   return { title, content: truncated ? truncate(content) : content, truncated };
 }
