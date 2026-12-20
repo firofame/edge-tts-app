@@ -8,9 +8,11 @@ const BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 function wordpress(html: string): { title: string; markdown: string } | null {
   const start = html.indexOf('<div class="entry-content"');
   if (start === -1) return null;
-  const end = html.indexOf("<!-- mf-ads:after_content_banner", start);
-  const body = html.slice(start, end === -1 ? html.indexOf("yarpp-related", start) : end);
-  const paras = [...body.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/g)].map((m) => text(m[1])).filter(Boolean);
+  // End at the ads marker, else the related list; with neither (indexOf -1) read to the end of the page.
+  let end = html.indexOf("<!-- mf-ads:after_content_banner", start);
+  if (end === -1) end = html.indexOf("yarpp-related", start);
+  const body = html.slice(start, end === -1 ? undefined : end);
+  const paras = [...body.matchAll(/<p(?:\s[^>]*)?>([\s\S]*?)<\/p>/g)].map((m) => text(m[1])).filter(Boolean);
   const title = text(/<h1[^>]*class="entry-title"[^>]*>([\s\S]*?)<\/h1>/.exec(html)?.[1] ?? "");
   return paras.length ? { title, markdown: paras.join("\n\n") } : null;
 }
@@ -20,8 +22,8 @@ const SITES: Record<string, (html: string) => { title: string; markdown: string 
 };
 
 export function siteReader(url: string) {
-  const host = new URL(url).hostname.replace(/^www\./, "");
-  return SITES[host];
+  const host = URL.parse(url)?.hostname.replace(/^www\./, "");
+  return host ? SITES[host] : undefined;
 }
 
 // Returns null when the site is unknown or the page can't be read, so the caller falls back to Jina.

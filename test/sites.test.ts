@@ -23,6 +23,12 @@ describe("site readers", () => {
   it("ignores unknown sites", async () => {
     expect(siteReader("https://example.com/p")).toBeUndefined();
     expect(await readSite("https://example.com/p")).toBeNull();
+    expect(siteReader("https://[bad")).toBeUndefined();
+  });
+
+  it("skips non-<p> tags like <path> and reads to the end when no end marker", () => {
+    const html = `<div class="entry-content"><svg><path d="M0"/></svg><p>One</p><p class="x">Two</p></div>`;
+    expect(siteReader(url)!(html)!.markdown).toBe("One\n\nTwo");
   });
 
   it("extract skips Jina for a known site", async () => {
