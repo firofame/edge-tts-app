@@ -60,7 +60,7 @@ export async function extract(url: string, apiKey?: string): Promise<{ title: st
   const site = await readSite(url);
   if (site) {
     const content = stripMarkdown(site.markdown);
-    if (content.length >= MIN_ARTICLE_CHARS) return finish(site.title, content);
+    if (content && (site.complete || content.length >= MIN_ARTICLE_CHARS)) return finish(site.title, content);
   }
   const article = await read(url, apiKey, false);
   if (article.content.length >= MIN_ARTICLE_CHARS) return article;

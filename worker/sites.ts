@@ -1,6 +1,8 @@
 // Readers for sites whose template we know, fetched directly instead of through Jina Reader.
 // Jina's free tier limits by IP, and Workers share IPs, so it often answers 429; a direct fetch has no such limit.
 
+import { readX } from "./x";
+
 const BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 
 // WordPress: the story is the <p> elements directly inside div.entry-content, so the series box,
@@ -27,7 +29,10 @@ export function siteReader(url: string) {
 }
 
 // Returns null when the site is unknown or the page can't be read, so the caller falls back to Jina.
-export async function readSite(url: string): Promise<{ title: string; markdown: string } | null> {
+// `complete` marks a reader whose result is the whole text however short (a single post), so it isn't retried via Jina.
+export async function readSite(url: string): Promise<{ title: string; markdown: string; complete?: boolean } | null> {
+  const x = await readX(url);
+  if (x) return { ...x, complete: true };
   const parse = siteReader(url);
   if (!parse) return null;
   try {
