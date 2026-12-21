@@ -24,6 +24,7 @@ describe("x threads", () => {
     vi.stubGlobal("fetch", fetch);
     expect((await readX("https://x.com/me/status/10"))!.markdown).toBe("one\n\ntwo\n\nthree\n\nfour");
     expect(fetch).toHaveBeenCalledTimes(4);
+    expect((fetch.mock.calls[0] as unknown[])[1]).toMatchObject({ headers: { "User-Agent": expect.any(String) } });
   });
 
   it("reads a single short post without falling back to Jina", async () => {
