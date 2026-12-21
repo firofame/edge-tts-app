@@ -6,6 +6,8 @@ const API = "https://api.fxtwitter.com/2/conversation/";
 const HOSTS = new Set(["x.com", "twitter.com", "mobile.twitter.com", "mobile.x.com", "fxtwitter.com", "vxtwitter.com", "fixupx.com"]);
 // Each fetch is a Worker subrequest (50 on the free plan), and long threads rarely pass this many replies-of-replies.
 const MAX_FETCHES = 20;
+// fxtwitter answers 401 without a User-Agent, and a Worker's fetch sends none.
+const USER_AGENT = "tts-telegram-bot/1.0";
 
 type Post = { id: string; text: string; author: { screen_name: string } };
 type Conversation = { status?: Post; thread?: Post[]; replies?: Post[] };
@@ -18,7 +20,7 @@ export function xPostId(url: string): string | null {
 
 async function conversation(id: string): Promise<Conversation | null> {
   try {
-    const res = await fetch(API + id, { signal: AbortSignal.timeout(20_000) });
+    const res = await fetch(API + id, { headers: { "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(20_000) });
     return res.ok ? ((await res.json()) as Conversation) : null;
   } catch {
     return null;
