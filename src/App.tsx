@@ -98,9 +98,11 @@ export default function App() {
 
   // New text or voice: stop the old audio so the big button means "Listen" again.
   useEffect(() => {
+    // The first backup audio changes the key too, but it belongs to the current text: let it play.
+    if (audio?.key === audioKey) return;
     const el = audioRef.current;
     if (el && !el.paused) el.pause();
-  }, [audioKey]);
+  }, [audio, audioKey]);
 
   function changeText(next: string) {
     run.current++;
@@ -114,6 +116,9 @@ export default function App() {
     setStatus("loading");
     const mine = ++run.current;
     const stale = () => mine !== run.current;
+    // Parts not yet requested when the text changes are never sent, to save quota.
+    const send = (...args: Parameters<typeof post>) =>
+      stale() ? Promise.reject(new Error("The text changed")) : post(...args);
     const report = (done: number, total: number) => {
       if (!stale()) setProgress({ done, total });
     };
@@ -122,7 +127,7 @@ export default function App() {
     try {
       let done = 0;
       report(done, geminiParts.length);
-      const parts = await runAll(geminiParts, (t) => post("/api/tts/gemini", { text: t }), () =>
+      const parts = await runAll(geminiParts, (t) => send("/api/tts/gemini", { text: t }), () =>
         report(++done, geminiParts.length)
       );
       blob = await joinWav(parts);
@@ -136,7 +141,7 @@ export default function App() {
         const parts = await runAll(
           segments,
           (seg, i) =>
-            post("/api/tts", { text: seg.text, voice: voiceFor(seg.lang) }).catch((e) => {
+            send("/api/tts", { text: seg.text, voice: voiceFor(seg.lang) }).catch((e) => {
               throw new Error(`part ${i + 1} (${LANGUAGES[seg.lang]}): ${errorText(e)}`, { cause: e });
             }),
           () => report(++done, segments.length)
