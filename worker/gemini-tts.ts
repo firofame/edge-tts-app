@@ -6,6 +6,8 @@ export const GEMINI_VOICE = "Arlo";
 const URL_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 const TIMEOUT_MS = 60_000;
 const SAMPLE_RATE = 24_000; // Gemini TTS audio is 16-bit mono at 24 kHz
+// Gemini often stops right on the last syllable, and players that drop the final moment then clip the last word.
+const TAIL_SILENCE_S = 0.5;
 
 type Part = { inlineData?: { mimeType?: string; data?: string } };
 type Answer = {
@@ -101,5 +103,6 @@ export async function synthesizePcm(text: string, gateway: Fetcher): Promise<Pcm
     pcm.push(s.pcm);
   }
   if (!pcm.length) throw new Error(`${GEMINI_MODEL}: no audio (${candidate.finishReason ?? "unknown"})`);
+  pcm.push(new Uint8Array(Math.round(rate * TAIL_SILENCE_S) * 2));
   return { pcm, rate };
 }

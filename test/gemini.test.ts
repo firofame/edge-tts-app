@@ -31,10 +31,17 @@ describe("synthesizePcm", () => {
     expect([...out.pcm[0]]).toEqual([1, 2, 3, 4]);
   });
 
+  it("ends with half a second of silence so players don't clip the last word", async () => {
+    const out = await synthesizePcm("hi", gateway(200, audio(new Uint8Array([1, 2]), "audio/L16;rate=16000")));
+    const tail = out.pcm.at(-1)!;
+    expect(tail.length).toBe(16000); // 8,000 samples of 2 bytes
+    expect(tail.every((b) => b === 0)).toBe(true);
+  });
+
   it("returns a WAV", async () => {
     const blob = await synthesize("hi", gateway(200, audio(new Uint8Array([1, 2]))));
     expect(blob.type).toBe("audio/wav");
-    expect(blob.size).toBe(46);
+    expect(blob.size).toBe(46 + 24000); // header, samples, trailing silence
   });
 
   it("throws on HTTP errors, blocks, cut-off audio and missing audio", async () => {
