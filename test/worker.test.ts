@@ -81,7 +81,7 @@ describe("routes", () => {
     });
     const res = await call(ok.env, "POST", "/api/tts/gemini", { text: "hi" });
     expect(res.headers.get("Content-Type")).toBe("audio/wav");
-    expect((await res.arrayBuffer()).byteLength).toBe(48);
+    expect((await res.arrayBuffer()).byteLength).toBe(48 + 24000); // plus trailing silence
 
     const bad = await call(env, "POST", "/api/tts/gemini", { text: "hi" });
     expect(bad.status).toBe(502);
