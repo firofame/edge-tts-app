@@ -48,6 +48,9 @@ describe("synthesizePcm", () => {
     await expect(synthesizePcm("hi", gateway(503, { error: { message: "overloaded" } }))).rejects.toThrow(/HTTP 503 overloaded/);
     await expect(synthesizePcm("hi", gateway(200, { promptFeedback: { blockReason: "OTHER" } }))).rejects.toThrow(/no answer \(OTHER\)/);
     await expect(synthesizePcm("hi", gateway(200, { candidates: [{ finishReason: "MAX_TOKENS" }] }))).rejects.toThrow(/cut short/);
+    const partial = audio(new Uint8Array([1, 2]));
+    partial.candidates[0].finishReason = "OTHER"; // stopped early, with part of the audio
+    await expect(synthesizePcm("hi", gateway(200, partial))).rejects.toThrow(/cut short \(OTHER\)/);
     await expect(synthesizePcm("hi", gateway(200, { candidates: [{ finishReason: "STOP", content: { parts: [] } }] }))).rejects.toThrow(
       /no audio \(STOP\)/
     );

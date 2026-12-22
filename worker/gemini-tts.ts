@@ -92,7 +92,9 @@ export async function synthesizePcm(text: string, gateway: Fetcher): Promise<Pcm
 
   const candidate = answer.candidates?.[0];
   if (!candidate) throw new Error(`${GEMINI_MODEL}: no answer (${answer.promptFeedback?.blockReason ?? "unknown"})`);
-  if (candidate.finishReason === "MAX_TOKENS") throw new Error(`${GEMINI_MODEL}: audio cut short`);
+  // Any other reason (MAX_TOKENS, SAFETY, OTHER...) can still come with part of the audio.
+  if (candidate.finishReason && candidate.finishReason !== "STOP")
+    throw new Error(`${GEMINI_MODEL}: audio cut short (${candidate.finishReason})`);
 
   let rate = SAMPLE_RATE;
   const pcm: Uint8Array[] = [];
