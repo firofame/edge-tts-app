@@ -42,6 +42,8 @@ export default function App() {
   const [voicesError, setVoicesError] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
+  // Goes up when the text changes, so audio still being made for the old text is dropped, not played.
+  const run = useRef(0);
 
   useEffect(() => {
     fetch("/api/voices")
@@ -100,24 +102,36 @@ export default function App() {
     if (el && !el.paused) el.pause();
   }, [audioKey]);
 
+  function changeText(next: string) {
+    run.current++;
+    setStatus((s) => (s === "loading" ? "idle" : s));
+    setText(next);
+  }
+
   // Gemini first; if any part fails, the whole message is read with the Edge voices instead.
   async function generate(): Promise<string | null> {
     if (audio?.key === audioKey) return audio.url;
     setStatus("loading");
+    const mine = ++run.current;
+    const stale = () => mine !== run.current;
+    const report = (done: number, total: number) => {
+      if (!stale()) setProgress({ done, total });
+    };
     let blob: Blob;
     let backup = false;
     try {
       let done = 0;
-      setProgress({ done, total: geminiParts.length });
+      report(done, geminiParts.length);
       const parts = await runAll(geminiParts, (t) => post("/api/tts/gemini", { text: t }), () =>
-        setProgress({ done: ++done, total: geminiParts.length })
+        report(++done, geminiParts.length)
       );
       blob = await joinWav(parts);
     } catch (geminiError) {
+      if (stale()) return null;
       console.warn("Gemini failed, using Edge voices", geminiError);
       backup = true;
       let done = 0;
-      setProgress({ done, total: segments.length });
+      report(done, segments.length);
       try {
         const parts = await runAll(
           segments,
@@ -125,11 +139,12 @@ export default function App() {
             post("/api/tts", { text: seg.text, voice: voiceFor(seg.lang) }).catch((e) => {
               throw new Error(`part ${i + 1} (${LANGUAGES[seg.lang]}): ${errorText(e)}`, { cause: e });
             }),
-          () => setProgress({ done: ++done, total: segments.length })
+          () => report(++done, segments.length)
         );
         // Every Edge part is MP3 in the same format, so the files can simply be joined.
         blob = new Blob(parts, { type: "audio/mpeg" });
       } catch (e) {
+        if (stale()) return null;
         setStatus("idle");
         setError({
           friendly: friendlyFailure(e, navigator.onLine),
@@ -138,6 +153,7 @@ export default function App() {
         return null;
       }
     }
+    if (stale()) return null;
     const url = URL.createObjectURL(blob);
     setAudio({ url, blob, key: backup ? edgeKey : geminiKey, backup });
     return url;
@@ -185,7 +201,7 @@ export default function App() {
     try {
       const clip = await navigator.clipboard.readText();
       if (clip.trim()) {
-        setText(clip);
+        changeText(clip);
       } else {
         setError({ friendly: "Nothing has been copied yet. In WhatsApp, long-press the message and tap Copy." });
       }
@@ -210,7 +226,7 @@ export default function App() {
   function clear() {
     audioRef.current?.pause();
     setStatus("idle");
-    setText("");
+    changeText("");
     setError(null);
   }
 
@@ -257,7 +273,7 @@ export default function App() {
         dir="auto"
         rows={8}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => changeText(e.target.value)}
         placeholder="Paste the WhatsApp message here…"
         aria-label="Text to read aloud"
       />
